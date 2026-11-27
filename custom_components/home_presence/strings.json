@@ -16,15 +16,12 @@
           "visitors": "Regular visitors",
           "outside_areas": "Outside areas (garden, driveway …)",
           "entrances": "Entrance doors (empty = every door inside)",
-          "guest_wifi": "Guest Wi-Fi client counters",
-          "outside_zones": "Frigate zones that are outside",
-          "frigate_prefix": "Frigate MQTT topic prefix"
+          "guest_wifi": "Guest Wi-Fi client counters"
         },
         "data_description": {
           "persons": "HA persons. Children without a phone are welcome – they count as 'unknown', never as 'away'.",
           "visitors": "HA persons who visit often (grandparents, nanny). They count as named guests.",
-          "guest_wifi": "Sensors that count the clients on a guest Wi-Fi (e.g. UniFi).",
-          "frigate_prefix": "Only used when MQTT is set up. Frigate events give faces and persons outside."
+          "guest_wifi": "Sensors that count the clients on a guest Wi-Fi (e.g. UniFi)."
         }
       }
     }
@@ -50,8 +47,10 @@
           "outside_areas": "Outside areas (garden, driveway …)",
           "entrances": "Entrance doors (empty = every door inside)",
           "guest_wifi": "Guest Wi-Fi client counters",
-          "outside_zones": "Frigate zones that are outside",
-          "frigate_prefix": "Frigate MQTT topic prefix"
+          "outside_zones": "Camera zones that are outside (optional)"
+        },
+        "data_description": {
+          "outside_zones": "Only for cameras that also see the street or garden, e.g. through a window. Leave empty otherwise."
         }
       },
       "pick_person": {

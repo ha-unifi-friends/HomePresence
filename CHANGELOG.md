@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0-beta.2
+- Simpler set-up: no Frigate MQTT prefix field any more (Frigate's default `frigate` is used); the outside camera
+  zones moved to the options (*Configure → General*), as they are only needed for cameras that also see the street.
+
 ## 0.3.0-beta.1
 - New name: **HomePresence** (domain `home_presence`, entities `sensor.homepresence_…`). Replaces
   0.2.0-beta.1 "Advanced Presence" – remove that one and set HomePresence up again.

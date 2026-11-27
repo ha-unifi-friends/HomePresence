@@ -37,6 +37,8 @@ async def _setup(hass: HomeAssistant, options=None) -> MockConfigEntry:
 async def test_config_flow(hass: HomeAssistant) -> None:
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     assert result["type"] is FlowResultType.FORM
+    fields = {str(k) for k in result["data_schema"].schema}
+    assert not {f for f in fields if "frigate" in f or "zone" in f}  # no camera jargon in the first set-up
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_PERSONS: []})
     assert result["errors"] == {CONF_PERSONS: "no_persons"}
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_PERSONS: ["person.anna"]})

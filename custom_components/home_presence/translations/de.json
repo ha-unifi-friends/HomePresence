@@ -16,15 +16,12 @@
           "visitors": "Regelmässiger Besuch",
           "outside_areas": "Aussenbereiche (Garten, Einfahrt …)",
           "entrances": "Eingangstüren (leer = jede Tür drinnen)",
-          "guest_wifi": "Zähler für Gäste-WLAN-Clients",
-          "outside_zones": "Frigate-Zonen, die aussen liegen",
-          "frigate_prefix": "Frigate-MQTT-Präfix"
+          "guest_wifi": "Zähler für Gäste-WLAN-Clients"
         },
         "data_description": {
           "persons": "HA-Personen. Kinder ohne Handy gehören dazu – sie gelten als «unbekannt», nie als «weg».",
           "visitors": "HA-Personen, die oft zu Besuch sind (Grosseltern, Nanny). Sie zählen als Gäste mit Namen.",
-          "guest_wifi": "Sensoren, die die Geräte im Gäste-WLAN zählen (z. B. UniFi).",
-          "frigate_prefix": "Nur mit MQTT. Frigate-Ereignisse liefern Gesichter und Personen draussen."
+          "guest_wifi": "Sensoren, die die Geräte im Gäste-WLAN zählen (z. B. UniFi)."
         }
       }
     }
@@ -50,8 +47,10 @@
           "outside_areas": "Aussenbereiche (Garten, Einfahrt …)",
           "entrances": "Eingangstüren (leer = jede Tür drinnen)",
           "guest_wifi": "Zähler für Gäste-WLAN-Clients",
-          "outside_zones": "Frigate-Zonen, die aussen liegen",
-          "frigate_prefix": "Frigate-MQTT-Präfix"
+          "outside_zones": "Kamera-Zonen, die aussen liegen (optional)"
+        },
+        "data_description": {
+          "outside_zones": "Nur für Kameras, die auch Strasse oder Garten sehen, z. B. durch ein Fenster. Sonst leer lassen."
         }
       },
       "pick_person": {

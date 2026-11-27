@@ -15,14 +15,12 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_ENTRANCES,
-    CONF_FRIGATE_PREFIX,
     CONF_GUEST_WIFI,
     CONF_OUTSIDE_AREAS,
     CONF_OUTSIDE_ZONES,
     CONF_PEOPLE,
     CONF_PERSONS,
     CONF_VISITORS,
-    DEFAULT_FRIGATE_PREFIX,
     DOMAIN,
     NAME,
 )
@@ -40,18 +38,18 @@ _TEXT = selector.TextSelector()
 _TEXTS = selector.TextSelector(selector.TextSelectorConfig(multiple=True))
 
 
-def _general_schema(d: dict[str, Any]) -> vol.Schema:
-    return vol.Schema(
-        {
-            vol.Required(CONF_PERSONS, default=d.get(CONF_PERSONS, [])): _PERSONS,
-            vol.Optional(CONF_VISITORS, default=d.get(CONF_VISITORS, [])): _PERSONS,
-            vol.Optional(CONF_OUTSIDE_AREAS, default=d.get(CONF_OUTSIDE_AREAS, [])): _AREAS,
-            vol.Optional(CONF_ENTRANCES, default=d.get(CONF_ENTRANCES, [])): _DOORS,
-            vol.Optional(CONF_GUEST_WIFI, default=d.get(CONF_GUEST_WIFI, [])): _SENSORS,
-            vol.Optional(CONF_OUTSIDE_ZONES, default=d.get(CONF_OUTSIDE_ZONES, [])): _TEXTS,
-            vol.Optional(CONF_FRIGATE_PREFIX, default=d.get(CONF_FRIGATE_PREFIX, DEFAULT_FRIGATE_PREFIX)): _TEXT,
-        }
-    )
+def _general_schema(d: dict[str, Any], *, advanced: bool = False) -> vol.Schema:
+    """First set-up: only what everybody needs. Options add the rarely needed outside camera zones."""
+    fields: dict[Any, Any] = {
+        vol.Required(CONF_PERSONS, default=d.get(CONF_PERSONS, [])): _PERSONS,
+        vol.Optional(CONF_VISITORS, default=d.get(CONF_VISITORS, [])): _PERSONS,
+        vol.Optional(CONF_OUTSIDE_AREAS, default=d.get(CONF_OUTSIDE_AREAS, [])): _AREAS,
+        vol.Optional(CONF_ENTRANCES, default=d.get(CONF_ENTRANCES, [])): _DOORS,
+        vol.Optional(CONF_GUEST_WIFI, default=d.get(CONF_GUEST_WIFI, [])): _SENSORS,
+    }
+    if advanced:
+        fields[vol.Optional(CONF_OUTSIDE_ZONES, default=d.get(CONF_OUTSIDE_ZONES, []))] = _TEXTS
+    return vol.Schema(fields)
 
 
 def _check(user_input: dict[str, Any]) -> dict[str, str]:
@@ -94,7 +92,9 @@ class PresenceOptionsFlow(OptionsFlow):
             if not errors:
                 return self.async_create_entry(data={**self.config_entry.options, **user_input})
         return self.async_show_form(
-            step_id="general", data_schema=_general_schema(user_input or dict(self.config_entry.options)), errors=errors
+            step_id="general",
+            data_schema=_general_schema(user_input or dict(self.config_entry.options), advanced=True),
+            errors=errors,
         )
 
     async def async_step_pick_person(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:

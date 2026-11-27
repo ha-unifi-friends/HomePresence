@@ -133,7 +133,8 @@ Frigate ist die stärkste Quelle für *wer* und *wie viele* – und die einzige 
    hat ein Zonen-Zähler keinen Bereich, wird der Zonenname einem Bereich zugeordnet («garten_person_count» → Garten).
 2. **MQTT** (wenn die MQTT-Integration läuft): `frigate/events` (Objekte mit Kamera, Zonen, `sub_label`,
    `recognized_license_plate`) und `frigate/tracked_object_update` (Frigate 0.16+: Gesichts- und Kennzeichen-Ergebnisse
-   mit Score, sobald sie da sind). Präfix einstellbar.
+   mit Score, sobald sie da sind). Es wird Frigates Standard-Präfix `frigate` gelesen; ohne MQTT oder Frigate
+   passiert einfach nichts – bei der Einrichtung muss man dazu nichts angeben.
 
 **Was daraus wird:**
 
