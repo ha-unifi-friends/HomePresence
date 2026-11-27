@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-beta.3
+- Repairs: a chosen entity that no longer exists shows up under Settings → System → Repairs and is removed with one click.
+- Diagnostics download without names, faces, licence plates, lock users or positions.
+- Brand icons for the integration (light and dark).
+
 ## 0.3.0-beta.2
 - Simpler set-up: no Frigate MQTT prefix field any more (Frigate's default `frigate` is used); the outside camera
   zones moved to the options (*Configure → General*), as they are only needed for cameras that also see the street.
