@@ -1,12 +1,12 @@
-"""Constants of Advanced Presence."""
+"""Constants of HomePresence."""
 
 from __future__ import annotations
 
 from datetime import timedelta
 from typing import Final
 
-DOMAIN: Final = "advanced_presence"
-NAME: Final = "Advanced Presence"
+DOMAIN: Final = "home_presence"
+NAME: Final = "HomePresence"
 
 CONF_PERSONS: Final = "persons"  # household (person entities)
 CONF_VISITORS: Final = "visitors"  # regular visitors (person entities)

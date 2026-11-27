@@ -1,4 +1,4 @@
-"""Base entity: one device "Advanced Presence", unavailable whenever the last evaluation failed."""
+"""Base entity: one device "HomePresence", unavailable whenever the last evaluation failed."""
 
 from __future__ import annotations
 

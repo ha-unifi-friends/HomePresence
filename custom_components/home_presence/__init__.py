@@ -1,4 +1,4 @@
-"""Advanced Presence – who is where, guests, strangers. Local, explainable, built on HA standards."""
+"""HomePresence – who is where, guests, strangers. Local, explainable, built on HA standards."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
     async def handle(call: ServiceCall) -> None:
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
         if not entries:
-            raise ServiceValidationError("Advanced Presence is not set up")
+            raise ServiceValidationError("HomePresence is not set up")
         entry: PresenceConfigEntry = entries[0]
         coord = entry.runtime_data
         kind, eid, person = call.data["kind"], call.data["entity_id"], call.data.get("person")

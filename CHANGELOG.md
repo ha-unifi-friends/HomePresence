@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-beta.1
+- New name: **HomePresence** (domain `home_presence`, entities `sensor.homepresence_…`). Replaces
+  0.2.0-beta.1 "Advanced Presence" – remove that one and set HomePresence up again.
+- README: installation from the Home Assistant Marketplace; works well with Advanced Presence Detection.
+
 ## 0.2.0-beta.1
 - First beta.
 - Location per person: area, home, arriving, leaving or away – with a probability in % (`probability`,

@@ -1,6 +1,6 @@
 [project]
-name = "advanced-presence"
-version = "0.2.0b1"
+name = "home-presence"
+version = "0.3.0b1"
 requires-python = ">=3.13"
 
 [tool.pytest.ini_options]

@@ -13,7 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.advanced_presence.const import CONF_PERSONS, CONF_VISITORS, DOMAIN
+from custom_components.home_presence.const import CONF_PERSONS, CONF_VISITORS, DOMAIN
 
 OPTIONS = {CONF_PERSONS: ["person.anna"], CONF_VISITORS: ["person.oma"]}
 

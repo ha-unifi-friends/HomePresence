@@ -1,4 +1,4 @@
-# Konzept – Advanced Presence
+# Konzept – HomePresence
 
 > Schlanke Neuentwicklung nach dem Vorbild von [Bifrost](https://github.com/magi1982/bifrost): gleiche Grundidee
 > (lokal, erklärbar, Sicherheit vor Bequemlichkeit), aber auf drei Fragen reduziert und als HA-Integration gebaut.
@@ -18,7 +18,7 @@ unscharf. Wer Alarmo anbinden will, nutzt eine Automation mit Bestätigung (sieh
 
 ## 2 · Was gegenüber Bifrost anders ist
 
-| Bifrost | Advanced Presence | Warum |
+| Bifrost | HomePresence | Warum |
 |---|---|---|
 | App (Add-on) mit eigener Oberfläche, 12 Tabs | **HA-Integration** (HACS), Einrichtung im Config Flow, Anzeige in normalen Dashboards | läuft auf jeder HA-Installation; echte Entitäten mit `unique_id` |
 | Entitäten per `POST /api/states` – bleiben nach Absturz stehen | Entitäten gehören der Integration; schlägt eine Auswertung fehl oder wird entladen, sind **alle `unavailable`** | kein veralteter Wert, den niemand mehr prüft |
@@ -26,6 +26,10 @@ unscharf. Wer Alarmo anbinden will, nutzt eine Automation mit Bestätigung (sieh
 | Eigene Personenliste | **HA-Personen** (die ihre Tracker schon kennen) + Extras pro Person | nichts doppelt pflegen |
 | Muster-Engine mit verschachteltem UND/ODER/NICHT, Kalenderwörter, Grundriss | feste, nachvollziehbare Reihenfolge der Belege, Prozente nach Bayes, 4 Lern-Muster | testbar, erklärbar; ~2'300 statt ~8'300 Zeilen |
 | Ziel: Signal an die Alarmanlage nach 30 Tagen Freigabe | Ziel: Präsenz für Komfort-Automationen | der riskante Teil fällt weg |
+
+**Abgrenzung zu [Advanced Presence Detection](https://github.com/Vicingtosh/Advanced-Presence-Detection):** jene
+Integration hält *einen Raum* belegt, solange jemand still sitzt (Bewegung + Controls wie Tür zu, TV läuft). Sie kennt
+keine Personen. Ihr Sensor (`occupancy`) wird hier automatisch als stetige Präsenz genutzt – die beiden ergänzen sich.
 
 Was bleibt: lokal, keine Cloud, keine Fremdbibliotheken, jeder Wert mit **Gründen** (`reasons`) und **Quellen**
 (`sources`), Kinder ohne Handy sind nie «weg», sondern «unbekannt», Lernen nur aus Fakten und nur als Vorschlag.
@@ -86,7 +90,7 @@ Der erste passende Beleg gewinnt:
 
 Jede Person bekommt `probability`, `home_probability` (siehe §6), `confidence` (high ≥ 90 %, medium ≥ 70 %, sonst
 low), `sources`, `evidence` (jede Quelle mit ihrem Gewicht), `reasons`, `since`, `last_area`, `distance_m` – und
-einen eigenen Sensor `sensor.advanced_presence_<person>_at_home_probability` in %.
+einen eigenen Sensor `sensor.homepresence_<person>_at_home_probability` in %.
 
 ## 6 · Wahrscheinlichkeit in %
 
@@ -179,7 +183,7 @@ dort ist, wie viele die Kamera sieht, welche Sensoren.
 ## 9 · Auto-Muster (Lernen)
 
 Gelernt wird nur aus Fakten – nie aus den eigenen Schlüssen – und nur als **Vorschlag**
-(`sensor.…_suggestions`, übernehmen/ablehnen per Dienst `advanced_presence.accept_suggestion` / `dismiss_suggestion`):
+(`sensor.…_suggestions`, übernehmen/ablehnen per Dienst `home_presence.accept_suggestion` / `dismiss_suggestion`):
 
 | Muster | Wann | Vorschlag |
 |---|---|---|
@@ -189,7 +193,7 @@ Gelernt wird nur aus Fakten – nie aus den eigenen Schlüssen – und nur als *
 | **Zuverlässigkeit** | sobald ein *Fakt* zeigt, wo eine Person ist (Gesicht drinnen, eigener Code, Eintritt – oder GPS > 2 km weg), wird jede *andere* Quelle der Person geprüft: hat sie dasselbe gemeldet? (höchstens 1× pro 5 min und Quelle) | kein Vorschlag – ab 10 Fakten auf jeder Seite ersetzt das gelernte Verhältnis den Startwert der Prozent-Rechnung |
 
 Gespeichert wird wenig: Zähler, vier Zahlen pro Quelle und die letzten 30 Wechsel pro Gerät/Person
-(`.storage/advanced_presence.*`).
+(`.storage/home_presence.*`).
 
 ## 10 · Robustheit und Datenschutz
 
@@ -228,7 +232,7 @@ Gespeichert wird wenig: Zähler, vier Zahlen pro Quelle und die letzten 30 Wechs
 - **Anmeldung am Family-Quest-Tablet** als Quelle: «Mia hat sich im Wohnzimmer angemeldet» → Mia daheim, im Raum.
   Das löst das Kind-ohne-Handy-Problem ohne zusätzliche Hardware.
 - **Stundenplan / Familienkalender** aus Family Quest: «Schule bis 15:30» → Mia sicher nicht daheim.
-- Family Quest liest umgekehrt `sensor.advanced_presence_<person>` für Begrüssung am Kiosk, Ämtli beim Heimkommen,
+- Family Quest liest umgekehrt `sensor.homepresence_<person>` für Begrüssung am Kiosk, Ämtli beim Heimkommen,
   Spiel-Einladungen nur an Anwesende.
 
 **Bewusst weggelassen**

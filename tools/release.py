@@ -1,4 +1,4 @@
-"""Publish a beta or a stable version of Advanced Presence through HACS.
+"""Publish a beta or a stable version of HomePresence through HACS.
 
 HACS installs exactly one integration per repository, so – unlike the Family Quest apps – the beta cannot live next
 to the stable version in its own folder. Instead every version is a git tag with a GitHub release:
@@ -10,7 +10,7 @@ The script writes the version into manifest.json, puts the notes on top of CHANG
 `v<version>` and pushes both. The workflow .github/workflows/release.yaml then creates the GitHub release – marked as
 pre-release when the version contains a "-" (beta, rc …).
 
-In HACS a beta is offered only with *Show beta versions* switched on for Advanced Presence (⋮ → Redownload /
+In HACS a beta is offered only with *Show beta versions* switched on for HomePresence (⋮ → Redownload /
 Settings). Stable users stay on the last stable release.
 
 Add --no-push to prepare commit and tag without pushing. The work tree must be clean and the tests green.
@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MANIFEST = ROOT / "custom_components" / "advanced_presence" / "manifest.json"
+MANIFEST = ROOT / "custom_components" / "home_presence" / "manifest.json"
 CHANGELOG = ROOT / "CHANGELOG.md"
 VERSION = re.compile(r"^\d+\.\d+\.\d+(-(beta|rc)\.\d+)?$")
 
@@ -61,8 +61,8 @@ def main(argv: list[str]) -> None:
 
     kind = "beta" if "-" in version else "stable"
     git("add", str(MANIFEST), str(CHANGELOG))
-    git("commit", "-m", f"Advanced Presence {version} ({kind})")
-    git("tag", "-a", f"v{version}", "-m", f"Advanced Presence {version}")
+    git("commit", "-m", f"HomePresence {version} ({kind})")
+    git("tag", "-a", f"v{version}", "-m", f"HomePresence {version}")
     if push:
         git("push", "origin", "main")
         git("push", "origin", f"v{version}")

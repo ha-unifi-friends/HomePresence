@@ -1,4 +1,4 @@
-# Advanced Presence
+# HomePresence
 
 **Who is where – and who else is around.** A Home Assistant integration that combines phones, Wi-Fi, Bluetooth
 (Bermuda), motion, mmWave presence, doors, locks and Frigate into one clear answer per person, plus patterns like
@@ -6,8 +6,8 @@
 
 [🇬🇧 English](#english) · [🇩🇪 Deutsch](#deutsch) · [Concept (DE)](docs/CONCEPT.md)
 
-> 🧪 **Beta (0.2.0-beta.1).** In HACS switch on *Show beta versions* for Advanced Presence to get it. For comfort automations (lights, heating, greetings, notifications). It does **not**
-> arm or disarm an alarm system.
+> 🧪 **Beta (0.3.0-beta.1).** Betas are GitHub pre-releases (see *Installation*). For comfort automations (lights,
+> heating, greetings, notifications). It does **not** arm or disarm an alarm system.
 
 ---
 
@@ -17,18 +17,18 @@
 
 | Entity | State | Attributes |
 |---|---|---|
-| `sensor.advanced_presence_<person>` | area name · `home` · `arriving` · `leaving` · `away` · *unknown* | `probability` (%), `home_probability` (%), `status`, `area_id`, `zone`, `confidence`, `since`, `last_area`, `distance_m`, `sources`, `evidence`, `reasons` |
-| `sensor.advanced_presence_<person>_at_home_probability` | % the person is at home | |
-| `sensor.advanced_presence_guests` | number of guests (at least) | `visitors`, `faces`, `estimates`, `reasons` |
-| `binary_sensor.advanced_presence_guests_present` | on / off | |
-| `sensor.advanced_presence_strangers` | unknown people outside | `cameras`, `zones`, `since`, `longest_s`, `reasons` |
-| `binary_sensor.advanced_presence_strangers_nearby` | on / off | |
-| `sensor.advanced_presence_household_at_home` | household members at home | |
-| `sensor.advanced_presence_house` | occupied · empty · *unknown* | `arriving`, `reasons` |
-| `binary_sensor.advanced_presence_house_occupied` | on / off / *unknown* | |
-| `binary_sensor.advanced_presence_<area>_occupied` | one per HA area | `people`, `count`, `sources`, `outside` |
-| `switch.advanced_presence_guest_mode` | guest mode | |
-| `sensor.advanced_presence_suggestions` | learned suggestions (diagnostic) | `suggestions` |
+| `sensor.homepresence_<person>` | area name · `home` · `arriving` · `leaving` · `away` · *unknown* | `probability` (%), `home_probability` (%), `status`, `area_id`, `zone`, `confidence`, `since`, `last_area`, `distance_m`, `sources`, `evidence`, `reasons` |
+| `sensor.homepresence_<person>_at_home_probability` | % the person is at home | |
+| `sensor.homepresence_guests` | number of guests (at least) | `visitors`, `faces`, `estimates`, `reasons` |
+| `binary_sensor.homepresence_guests_present` | on / off | |
+| `sensor.homepresence_strangers` | unknown people outside | `cameras`, `zones`, `since`, `longest_s`, `reasons` |
+| `binary_sensor.homepresence_strangers_nearby` | on / off | |
+| `sensor.homepresence_household_at_home` | household members at home | |
+| `sensor.homepresence_house` | occupied · empty · *unknown* | `arriving`, `reasons` |
+| `binary_sensor.homepresence_house_occupied` | on / off / *unknown* | |
+| `binary_sensor.homepresence_<area>_occupied` | one per HA area | `people`, `count`, `sources`, `outside` |
+| `switch.homepresence_guest_mode` | guest mode | |
+| `sensor.homepresence_suggestions` | learned suggestions (diagnostic) | `suggestions` |
 
 When an evaluation fails or the integration is unloaded, **every entity becomes `unavailable`** – no stale value.
 
@@ -54,18 +54,26 @@ are just arriving. Details: [docs/CONCEPT.md](docs/CONCEPT.md).
 ### Auto patterns
 It learns – from facts only, as suggestions you accept or dismiss – which motion sensors fire while the house is
 empty (pets, robots), which unassigned Wi-Fi/Bluetooth device belongs to whom, and which devices never leave
-(TV, speaker). Services: `advanced_presence.accept_suggestion`, `advanced_presence.dismiss_suggestion`.
+(TV, speaker). Services: `home_presence.accept_suggestion`, `home_presence.dismiss_suggestion`.
 
 ### Installation
-1. HACS → ⋮ → *Custom repositories* → `https://github.com/ha-unifi-friends/AdvancedPresenceSensor`, type *Integration*.
-2. Open **Advanced Presence** in HACS → ⋮ → *Redownload* → switch on **Show beta versions** → choose the newest
-   `-beta` version → *Download*, then restart Home Assistant. (Betas are GitHub pre-releases; without the switch HACS
-   offers stable releases only.)
-3. *Settings → Devices & services → Add integration → Advanced Presence*: choose the household, regular visitors,
+1. **Marketplace** (Home Assistant 2026.11+): *Settings → Marketplace → ⋮ → Add from a GitHub link* →
+   `https://github.com/ha-unifi-friends/HomePresence`.
+   **HACS:** ⋮ → *Custom repositories* → the same link, type *Integration*.
+2. Download **HomePresence**. For a beta, switch on *Show beta versions* and choose the newest `-beta` version –
+   without it only stable releases are offered. Restart Home Assistant.
+3. *Settings → Devices & services → Add integration → HomePresence*: choose the household, regular visitors,
    outside areas and (optionally) entrance doors and guest Wi-Fi counters. Everything else is found from the areas.
 4. Optional per person (*Configure → Sources of a person*): extra trackers, room sensors, Frigate face names, lock users.
 
 Requirements: Home Assistant 2025.1 or newer. Frigate faces and outside persons need the MQTT integration.
+
+### Works well with Advanced Presence Detection
+[Advanced Presence Detection](https://github.com/Vicingtosh/Advanced-Presence-Detection) keeps *one room* occupied
+while someone sits still (motion plus controls like a closed door, a running TV, a bed sensor). Its sensor is a
+`binary_sensor` with `device_class: occupancy`, so HomePresence uses it automatically as steady presence in that area:
+better room occupancy here, and guest counting without mmWave sensors. HomePresence answers *who* is where in the whole
+house; Advanced Presence Detection answers *whether* a single room is in use.
 
 ---
 
@@ -82,7 +90,9 @@ wie *Gäste im Haus* und *Fremde in der Nähe*. Lokal, erklärbar, ohne Cloud.
 - **Robust:** schlägt eine Auswertung fehl, sind alle Entitäten `unavailable` statt mit altem Wert.
 - **Kein Alarm:** schaltet nie etwas scharf oder unscharf.
 
-Installation wie oben (HACS → Benutzerdefinierte Repositories). Das Konzept mit allen Regeln und der Roadmap steht in
+Installation wie oben (Marketplace → «Add from a GitHub link», oder HACS → Benutzerdefinierte Repositories).
+Passt gut zu [Advanced Presence Detection](https://github.com/Vicingtosh/Advanced-Presence-Detection): deren
+Raum-Sensoren nimmt HomePresence automatisch als stetige Präsenz. Das Konzept mit allen Regeln und der Roadmap steht in
 [docs/CONCEPT.md](docs/CONCEPT.md).
 
 ---
@@ -100,6 +110,6 @@ pytest            # core scenarios + integration tests in a test Home Assistant
 ruff check . && ruff format --check .
 ```
 
-The logic lives in `custom_components/advanced_presence/core/` and does not import Home Assistant.
+The logic lives in `custom_components/home_presence/core/` and does not import Home Assistant.
 
 MIT License

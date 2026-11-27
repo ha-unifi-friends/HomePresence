@@ -1,7 +1,7 @@
 {
   "config": {
     "abort": {
-      "single_instance_allowed": "Advanced Presence ist schon eingerichtet."
+      "single_instance_allowed": "HomePresence ist schon eingerichtet."
     },
     "error": {
       "no_persons": "Wähle mindestens eine Person, die hier wohnt.",
@@ -9,7 +9,7 @@
     },
     "step": {
       "user": {
-        "title": "Advanced Presence",
+        "title": "HomePresence",
         "description": "Wer hier wohnt und was aussen liegt. Tracker, Raumsensoren (Bermuda), Bewegungs-, Präsenz- und Türsensoren sowie Frigate-Kameras werden über ihre Bereiche automatisch gefunden.",
         "data": {
           "persons": "Haushalt",
@@ -36,7 +36,7 @@
     },
     "step": {
       "init": {
-        "title": "Advanced Presence",
+        "title": "HomePresence",
         "menu_options": {
           "general": "Allgemein",
           "pick_person": "Quellen einer Person"
