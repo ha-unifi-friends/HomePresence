@@ -1,0 +1,138 @@
+"""Runs the core: on every relevant state change (debounced), on a timer, and on Frigate MQTT events.
+
+If an evaluation fails, the coordinator marks the update as failed and **every entity becomes unavailable** – no
+value is ever left standing that nobody checks any more. Unloading the integration does the same.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from .const import CONF_FRIGATE_PREFIX, CONF_GUEST_WIFI, DEFAULT_FRIGATE_PREFIX, DOMAIN, SAVE_DELAY, UPDATE_INTERVAL
+from .core import Engine, Result
+from .discovery import DOMAINS, EntityInfo, build_setup, entity_info, snapshot
+
+LOGGER = logging.getLogger(__package__)
+
+type PresenceConfigEntry = ConfigEntry[PresenceCoordinator]
+
+
+class PresenceCoordinator(DataUpdateCoordinator[Result]):
+    config_entry: PresenceConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: PresenceConfigEntry) -> None:
+        super().__init__(
+            hass,
+            LOGGER,
+            config_entry=entry,
+            name=DOMAIN,
+            update_interval=UPDATE_INTERVAL,
+            request_refresh_debouncer=Debouncer(hass, LOGGER, cooldown=1.0, immediate=True),
+            always_update=True,
+        )
+        self.options: dict[str, Any] = dict(entry.options)
+        self.info: dict[str, EntityInfo] = {}
+        self.engine = Engine(build_setup(hass, self.options, {}))
+        self.guest_mode = False
+        self._relevant: set[str] = set()
+        self._unsubs: list[CALLBACK_TYPE] = []
+        self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
+        self._ent_reg = er.async_get(hass)
+
+    # ------------------------------------------------------------------------------------------- lifecycle
+    async def async_start(self) -> None:
+        data = await self._store.async_load() or {}
+        self.engine.learner.load(data.get("learning"))
+        self.engine.locator.load(data.get("persons") or {})
+        self._rebuild()
+        self._unsubs.append(self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._on_state, self._is_relevant))
+        self._unsubs.append(self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry))
+        await self._subscribe_frigate()
+
+    @callback
+    def async_unsubscribe(self) -> None:
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
+
+    async def async_save(self) -> None:
+        await self._store.async_save(self._dump())
+
+    def _dump(self) -> dict[str, Any]:
+        return {"learning": self.engine.learner.dump(), "persons": self.engine.locator.dump()}
+
+    @callback
+    def _rebuild(self) -> None:
+        """Registry info and setup again – after changes to entities, devices or areas."""
+        self.info = entity_info(self.hass)
+        self.engine.setup = build_setup(self.hass, self.options, self.info)
+        snap = snapshot(self.hass, self.info, self.options)
+        self._relevant = set(snap) | set(self.options.get(CONF_GUEST_WIFI) or ())
+        self._relevant |= {f"person.{p.id}" for p in self.engine.setup.persons}
+
+    # ------------------------------------------------------------------------------------------- events
+    @callback
+    def _is_relevant(self, event_data: Any) -> bool:
+        eid = event_data["entity_id"]
+        if eid in self._relevant:
+            return True
+        # a new entity of a domain we read: take it in with the next rebuild – but never our own results
+        if eid.split(".", 1)[0] not in DOMAINS or event_data.get("old_state") is not None:
+            return False
+        entry = self._ent_reg.async_get(eid)
+        return entry is None or entry.platform != DOMAIN
+
+    @callback
+    def _on_state(self, event: Event) -> None:
+        if event.data["entity_id"] not in self._relevant:
+            self._rebuild()
+        self.hass.async_create_task(self.async_request_refresh(), eager_start=True)
+
+    @callback
+    def _on_registry(self, _event: Event) -> None:
+        self._rebuild()
+
+    async def _subscribe_frigate(self) -> None:
+        if "mqtt" not in self.hass.config.components:
+            LOGGER.debug("MQTT not set up – Frigate events are not used (person count sensors still are)")
+            return
+        from homeassistant.components import mqtt  # noqa: PLC0415 – only when MQTT is there
+
+        prefix = str(self.options.get(CONF_FRIGATE_PREFIX) or DEFAULT_FRIGATE_PREFIX).strip("/")
+
+        @callback
+        def on_message(msg: Any) -> None:
+            try:
+                event = json.loads(msg.payload)
+            except (TypeError, ValueError):
+                return
+            if isinstance(event, dict):
+                self.engine.frigate.handle(event, time.time())
+                self.hass.async_create_task(self.async_request_refresh(), eager_start=True)
+
+        try:
+            self._unsubs.append(await mqtt.async_subscribe(self.hass, f"{prefix}/events", on_message))
+        except Exception as err:  # noqa: BLE001 – MQTT is optional
+            LOGGER.warning("Could not subscribe to Frigate events: %s", err)
+
+    # ------------------------------------------------------------------------------------------- update
+    async def _async_update_data(self) -> Result:
+        try:
+            snap = snapshot(self.hass, self.info, self.options)
+            result = self.engine.evaluate(snap, time.time(), self.guest_mode)
+        except Exception as err:
+            LOGGER.exception("Evaluation failed")
+            raise UpdateFailed(f"evaluation failed: {err}") from err
+        self._store.async_delay_save(self._dump, SAVE_DELAY)
+        return result

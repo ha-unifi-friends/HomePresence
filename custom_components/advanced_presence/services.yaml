@@ -1,0 +1,28 @@
+accept_suggestion:
+  fields:
+    kind:
+      required: true
+      selector:
+        select:
+          options: ["noisy", "stationary", "belongs_to"]
+    entity_id:
+      required: true
+      selector:
+        entity:
+    person:
+      selector:
+        text:
+dismiss_suggestion:
+  fields:
+    kind:
+      required: true
+      selector:
+        select:
+          options: ["noisy", "stationary", "belongs_to"]
+    entity_id:
+      required: true
+      selector:
+        entity:
+    person:
+      selector:
+        text:

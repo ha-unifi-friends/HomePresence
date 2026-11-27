@@ -1,0 +1,42 @@
+"""One evaluation: signals in, result out. Called on every relevant state change and on a timer."""
+
+from __future__ import annotations
+
+from .areas import evaluate_areas
+from .frigate import FrigateTracker
+from .learning import Learner
+from .model import Kind, Result, Setup, Signal, StrangerResult
+from .patterns import guests, house, strangers
+from .persons import PersonLocator
+
+
+class Engine:
+    def __init__(self, setup: Setup) -> None:
+        self.setup = setup
+        self.locator = PersonLocator()
+        self.learner = Learner()
+        self.frigate = FrigateTracker()
+        self._strangers: StrangerResult | None = None
+
+    def entrances(self, signals: dict[str, Signal]) -> list[Signal]:
+        doors = [s for s in signals.values() if s.kind is Kind.DOOR and s.available]
+        if self.setup.entrances:
+            return [d for d in doors if d.entity_id in self.setup.entrances]
+        return [d for d in doors if not self.setup.is_outside(d.area)]
+
+    def evaluate(self, signals: dict[str, Signal], now: float, guest_mode: bool = False) -> Result:
+        setup = self.setup
+        tracked = self.frigate.active(now)
+        doors = self.entrances(signals)
+        res = Result(at=now)
+        for p in setup.persons:
+            res.persons[p.id] = self.locator.locate(p, signals, doors, tracked, setup, now)
+        res.areas = evaluate_areas(setup, signals, res.persons, tracked, now)
+        res.guests = guests(setup, signals, res.persons, res.areas, tracked, guest_mode, now)
+        res.strangers = strangers(setup, signals, res.persons, tracked, self._strangers, now)
+        self._strangers = res.strangers
+        res.house = house(setup, res.persons, res.areas, res.guests)
+        others = guest_mode or bool(res.guests.visitors) or "guest_wifi" in res.guests.estimates
+        self.learner.observe(setup, signals, res.persons, doors, others, now)
+        res.suggestions = self.learner.suggestions(setup, now)
+        return res

@@ -1,0 +1,161 @@
+{
+  "config": {
+    "abort": {
+      "single_instance_allowed": "Advanced Presence ist schon eingerichtet."
+    },
+    "error": {
+      "no_persons": "Wähle mindestens eine Person, die hier wohnt.",
+      "visitor_is_household": "Eine Person kann nicht gleichzeitig Haushalt und Besuch sein."
+    },
+    "step": {
+      "user": {
+        "title": "Advanced Presence",
+        "description": "Wer hier wohnt und was aussen liegt. Tracker, Raumsensoren (Bermuda), Bewegungs-, Präsenz- und Türsensoren sowie Frigate-Kameras werden über ihre Bereiche automatisch gefunden.",
+        "data": {
+          "persons": "Haushalt",
+          "visitors": "Regelmässiger Besuch",
+          "outside_areas": "Aussenbereiche (Garten, Einfahrt …)",
+          "entrances": "Eingangstüren (leer = jede Tür drinnen)",
+          "guest_wifi": "Zähler für Gäste-WLAN-Clients",
+          "outside_zones": "Frigate-Zonen, die aussen liegen",
+          "frigate_prefix": "Frigate-MQTT-Präfix"
+        },
+        "data_description": {
+          "persons": "HA-Personen. Kinder ohne Handy gehören dazu – sie gelten als «unbekannt», nie als «weg».",
+          "visitors": "HA-Personen, die oft zu Besuch sind (Grosseltern, Nanny). Sie zählen als Gäste mit Namen.",
+          "guest_wifi": "Sensoren, die die Geräte im Gäste-WLAN zählen (z. B. UniFi).",
+          "frigate_prefix": "Nur mit MQTT. Frigate-Ereignisse liefern Gesichter und Personen draussen."
+        }
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "no_persons": "Wähle mindestens eine Person, die hier wohnt.",
+      "visitor_is_household": "Eine Person kann nicht gleichzeitig Haushalt und Besuch sein."
+    },
+    "step": {
+      "init": {
+        "title": "Advanced Presence",
+        "menu_options": {
+          "general": "Allgemein",
+          "pick_person": "Quellen einer Person"
+        }
+      },
+      "general": {
+        "title": "Allgemein",
+        "data": {
+          "persons": "Haushalt",
+          "visitors": "Regelmässiger Besuch",
+          "outside_areas": "Aussenbereiche (Garten, Einfahrt …)",
+          "entrances": "Eingangstüren (leer = jede Tür drinnen)",
+          "guest_wifi": "Zähler für Gäste-WLAN-Clients",
+          "outside_zones": "Frigate-Zonen, die aussen liegen",
+          "frigate_prefix": "Frigate-MQTT-Präfix"
+        }
+      },
+      "pick_person": {
+        "title": "Quellen einer Person",
+        "data": {
+          "person": "Person"
+        }
+      },
+      "person": {
+        "title": "Quellen von {person}",
+        "description": "Nur nötig, wenn die automatische Wahl nicht stimmt. Leere Felder nehmen die Vorgaben: die Tracker der Person, Bermuda-Raumsensoren desselben Geräts und den Namen der Person als Frigate-Gesicht und Schloss-Benutzer.",
+        "data": {
+          "trackers": "Zusätzliche Tracker",
+          "rooms": "Raumsensoren",
+          "faces": "Gesichter in Frigate",
+          "lock_users": "Schloss-Benutzer (changed_by)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "area": {
+        "name": "{area} belegt"
+      },
+      "guests_present": {
+        "name": "Gäste da"
+      },
+      "house_occupied": {
+        "name": "Haus belegt"
+      },
+      "strangers_nearby": {
+        "name": "Fremde in der Nähe"
+      }
+    },
+    "sensor": {
+      "guests": {
+        "name": "Gäste",
+        "unit_of_measurement": "Personen"
+      },
+      "house": {
+        "name": "Haus",
+        "state": {
+          "occupied": "Belegt",
+          "empty": "Leer"
+        }
+      },
+      "household_home": {
+        "name": "Haushalt daheim",
+        "unit_of_measurement": "Personen"
+      },
+      "person": {
+        "name": "{person}"
+      },
+      "strangers": {
+        "name": "Fremde",
+        "unit_of_measurement": "Personen"
+      },
+      "suggestions": {
+        "name": "Vorschläge"
+      }
+    },
+    "switch": {
+      "guest_mode": {
+        "name": "Gästemodus"
+      }
+    }
+  },
+  "services": {
+    "accept_suggestion": {
+      "name": "Vorschlag übernehmen",
+      "description": "Einen gelernten Vorschlag übernehmen: lauten Sensor oder stationäres Gerät ignorieren oder ein Gerät einer Person zuordnen.",
+      "fields": {
+        "kind": {
+          "name": "Art",
+          "description": "noisy, stationary or belongs_to"
+        },
+        "entity_id": {
+          "name": "Entität",
+          "description": "Der Sensor oder Tracker des Vorschlags."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Bei belongs_to: die Personen-ID (Objekt-ID der Personen-Entität)."
+        }
+      }
+    },
+    "dismiss_suggestion": {
+      "name": "Vorschlag ablehnen",
+      "description": "Nein zu einem Vorschlag; er erscheint nicht mehr.",
+      "fields": {
+        "kind": {
+          "name": "Art",
+          "description": "noisy, stationary or belongs_to"
+        },
+        "entity_id": {
+          "name": "Entität",
+          "description": "Der Sensor oder Tracker des Vorschlags."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Bei belongs_to: die Personen-ID (Objekt-ID der Personen-Entität)."
+        }
+      }
+    }
+  }
+}

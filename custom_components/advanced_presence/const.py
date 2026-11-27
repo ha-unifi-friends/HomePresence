@@ -1,0 +1,26 @@
+"""Constants of Advanced Presence."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Final
+
+DOMAIN: Final = "advanced_presence"
+NAME: Final = "Advanced Presence"
+
+CONF_PERSONS: Final = "persons"  # household (person entities)
+CONF_VISITORS: Final = "visitors"  # regular visitors (person entities)
+CONF_OUTSIDE_AREAS: Final = "outside_areas"
+CONF_ENTRANCES: Final = "entrances"
+CONF_GUEST_WIFI: Final = "guest_wifi"
+CONF_FRIGATE_PREFIX: Final = "frigate_prefix"
+CONF_OUTSIDE_ZONES: Final = "outside_zones"
+CONF_IGNORED: Final = "ignored"
+CONF_PEOPLE: Final = "people"  # per person extras: {person entity: {trackers, rooms, faces, lock_users}}
+
+DEFAULT_FRIGATE_PREFIX: Final = "frigate"
+UPDATE_INTERVAL: Final = timedelta(seconds=20)
+SAVE_DELAY: Final = 300
+
+SERVICE_ACCEPT: Final = "accept_suggestion"
+SERVICE_DISMISS: Final = "dismiss_suggestion"

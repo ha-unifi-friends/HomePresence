@@ -1,0 +1,114 @@
+{
+  "config": {
+    "abort": {
+      "single_instance_allowed": "Advanced Presence is already set up."
+    },
+    "error": {
+      "no_persons": "Choose at least one person who lives here.",
+      "visitor_is_household": "A person cannot be household and visitor at the same time."
+    },
+    "step": {
+      "user": {
+        "title": "Advanced Presence",
+        "description": "Who lives here and what is outside. Trackers, room sensors (Bermuda), motion, presence, door sensors and Frigate cameras are found automatically from their areas.",
+        "data": {
+          "persons": "Household",
+          "visitors": "Regular visitors",
+          "outside_areas": "Outside areas (garden, driveway …)",
+          "entrances": "Entrance doors (empty = every door inside)",
+          "guest_wifi": "Guest Wi-Fi client counters",
+          "outside_zones": "Frigate zones that are outside",
+          "frigate_prefix": "Frigate MQTT topic prefix"
+        },
+        "data_description": {
+          "persons": "HA persons. Children without a phone are welcome – they count as 'unknown', never as 'away'.",
+          "visitors": "HA persons who visit often (grandparents, nanny). They count as named guests.",
+          "guest_wifi": "Sensors that count the clients on a guest Wi-Fi (e.g. UniFi).",
+          "frigate_prefix": "Only used when MQTT is set up. Frigate events give faces and persons outside."
+        }
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "no_persons": "Choose at least one person who lives here.",
+      "visitor_is_household": "A person cannot be household and visitor at the same time."
+    },
+    "step": {
+      "init": {
+        "title": "Advanced Presence",
+        "menu_options": {
+          "general": "General",
+          "pick_person": "Sources of a person"
+        }
+      },
+      "general": {
+        "title": "General",
+        "data": {
+          "persons": "Household",
+          "visitors": "Regular visitors",
+          "outside_areas": "Outside areas (garden, driveway …)",
+          "entrances": "Entrance doors (empty = every door inside)",
+          "guest_wifi": "Guest Wi-Fi client counters",
+          "outside_zones": "Frigate zones that are outside",
+          "frigate_prefix": "Frigate MQTT topic prefix"
+        }
+      },
+      "pick_person": {
+        "title": "Sources of a person",
+        "data": {
+          "person": "Person"
+        }
+      },
+      "person": {
+        "title": "Sources of {person}",
+        "description": "Only needed when the automatic choice is not right. Empty fields use the defaults: the person's trackers, Bermuda room sensors of the same device, and the person's name as Frigate face and lock user.",
+        "data": {
+          "trackers": "Additional trackers",
+          "rooms": "Room sensors",
+          "faces": "Frigate face names",
+          "lock_users": "Lock users (changed_by)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "area": { "name": "{area} occupied" },
+      "guests_present": { "name": "Guests present" },
+      "house_occupied": { "name": "House occupied" },
+      "strangers_nearby": { "name": "Strangers nearby" }
+    },
+    "sensor": {
+      "guests": { "name": "Guests", "unit_of_measurement": "people" },
+      "house": { "name": "House", "state": { "occupied": "Occupied", "empty": "Empty" } },
+      "household_home": { "name": "Household at home", "unit_of_measurement": "people" },
+      "person": { "name": "{person}" },
+      "strangers": { "name": "Strangers", "unit_of_measurement": "people" },
+      "suggestions": { "name": "Suggestions" }
+    },
+    "switch": {
+      "guest_mode": { "name": "Guest mode" }
+    }
+  },
+  "services": {
+    "accept_suggestion": {
+      "name": "Accept suggestion",
+      "description": "Take over a learned suggestion: ignore a noisy sensor or a stationary device, or assign a device to a person.",
+      "fields": {
+        "kind": { "name": "Kind", "description": "noisy, stationary or belongs_to" },
+        "entity_id": { "name": "Entity", "description": "The sensor or tracker of the suggestion." },
+        "person": { "name": "Person", "description": "For belongs_to: the person id (object id of the person entity)." }
+      }
+    },
+    "dismiss_suggestion": {
+      "name": "Dismiss suggestion",
+      "description": "Say no to a suggestion; it is not shown again.",
+      "fields": {
+        "kind": { "name": "Kind", "description": "noisy, stationary or belongs_to" },
+        "entity_id": { "name": "Entity", "description": "The sensor or tracker of the suggestion." },
+        "person": { "name": "Person", "description": "For belongs_to: the person id." }
+      }
+    }
+  }
+}
