@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .model import AreaResult, Kind, PersonResult, Setup, Signal, TrackedPerson
+from .model import AreaResult, Kind, PersonResult, Setup, Signal, TrackedObject
 
 
 def momentary(s: Signal, now: float, setup: Setup) -> bool:
@@ -23,15 +23,15 @@ def occupied(s: Signal, now: float, setup: Setup) -> bool:
     return False
 
 
-def camera_area(p: TrackedPerson, setup: Setup) -> str | None:
-    return setup.camera_areas.get(p.camera)
+def people_objects(objects: list[TrackedObject]) -> list[TrackedObject]:
+    return [o for o in objects if o.label == "person"]
 
 
 def evaluate_areas(
     setup: Setup,
     signals: dict[str, Signal],
     persons: dict[str, PersonResult],
-    tracked: list[TrackedPerson],
+    objects: list[TrackedObject],
     now: float,
 ) -> dict[str, AreaResult]:
     out = {
@@ -44,27 +44,25 @@ def evaluate_areas(
         return out[aid]
 
     for s in signals.values():
-        if s.area is None or s.kind not in (Kind.MOTION, Kind.PRESENCE, Kind.CAMERA):
+        if s.kind not in (Kind.MOTION, Kind.PRESENCE, Kind.CAMERA) or (aid := setup.signal_area(s)) is None:
             continue
         if occupied(s, now, setup):
-            a = area(s.area)
+            a = area(aid)
             a.occupied = True
             a.sources.append(s.entity_id)
         if s.kind is Kind.CAMERA:
-            a = area(s.area)
+            a = area(aid)
             a.count = max(a.count, s.count)
 
     per_area: dict[str, int] = {}
-    for p in tracked:
-        aid = camera_area(p, setup)
-        if aid:
+    for o in people_objects(objects):
+        if aid := setup.object_area(o):
             per_area[aid] = per_area.get(aid, 0) + 1
     for aid, n in per_area.items():
         a = area(aid)
         a.count = max(a.count, n)
-        if n:
-            a.occupied = True
-            a.sources.append("frigate")
+        a.occupied = True
+        a.sources.append("frigate")
 
     for p in persons.values():
         if p.area:

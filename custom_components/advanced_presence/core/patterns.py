@@ -5,7 +5,7 @@ Every pattern gives a number plus the reasons. Counts are **lower bounds**: "at 
 
 from __future__ import annotations
 
-from .areas import momentary, occupied
+from .areas import momentary, occupied, people_objects
 from .model import (
     ARRIVING,
     AWAY,
@@ -18,7 +18,7 @@ from .model import (
     Setup,
     Signal,
     StrangerResult,
-    TrackedPerson,
+    TrackedObject,
 )
 
 
@@ -27,12 +27,16 @@ def _possibly_inside(p: PersonResult) -> bool:
     return p.inside or p.state == UNKNOWN
 
 
+def _known_faces(setup: Setup) -> set[str]:
+    return {f for p in setup.persons for f in p.faces}
+
+
 def guests(
     setup: Setup,
     signals: dict[str, Signal],
     persons: dict[str, PersonResult],
     areas: dict[str, AreaResult],
-    tracked: list[TrackedPerson],
+    objects: list[TrackedObject],
     guest_mode: bool,
     now: float,
 ) -> GuestResult:
@@ -50,12 +54,12 @@ def guests(
 
     # 2 · steady presence in rooms nobody of the household is located in (mmWave / cameras – not PIR pulses)
     busy = {
-        s.area
+        aid
         for s in signals.values()
-        if s.area
-        and not setup.is_outside(s.area)
+        if s.kind in (Kind.PRESENCE, Kind.CAMERA)
         and s.entity_id not in setup.ignored
-        and s.kind in (Kind.PRESENCE, Kind.CAMERA)
+        and (aid := setup.signal_area(s))
+        and not setup.is_outside(aid)
         and momentary(s, now, setup)
     }
     unexplained = busy - located
@@ -64,21 +68,17 @@ def guests(
         res.estimates["rooms"] = n
         res.reasons.append(f"{len(unexplained)} rooms occupied, {unlocated} household members without room")
 
-    # 3 · people counted by inside cameras vs. household members who can be inside
+    # 3 · people counted by inside cameras vs. household members who can be inside; faces Frigate knows by name
     seen = sum(a.count for a in areas.values() if not a.outside)
-    known_faces = {f for p in setup.persons for f in p.faces}
-    other_faces = sum(
-        1
-        for t in tracked
-        if not setup.is_outside(setup.camera_areas.get(t.camera))
-        and setup.camera_areas.get(t.camera)
-        and t.face not in known_faces
-        and t.face is not None
-    )
-    n = max(seen - possible, other_faces)
+    known = _known_faces(setup)
+    inside_people = [o for o in people_objects(objects) if setup.object_area(o) and not setup.object_outside(o)]
+    res.faces = sorted({o.face for o in inside_people if o.face and o.face not in known})
+    n = max(seen - possible, len(res.faces))
     if n > 0:
         res.estimates["cameras"] = n
         res.reasons.append(f"cameras inside see {seen} people, household possible inside: {possible}")
+        if res.faces:
+            res.reasons.append("faces known to Frigate: " + ", ".join(res.faces))
 
     # 4 · devices on the guest Wi-Fi
     devices = sum(s.count for s in signals.values() if s.kind is Kind.GUEST_DEVICES and s.available)
@@ -91,10 +91,10 @@ def guests(
         active = [
             s.entity_id
             for s in signals.values()
-            if s.area
-            and not setup.is_outside(s.area)
+            if s.kind in (Kind.MOTION, Kind.PRESENCE, Kind.CAMERA)
             and s.entity_id not in setup.ignored
-            and s.kind in (Kind.MOTION, Kind.PRESENCE, Kind.CAMERA)
+            and (aid := setup.signal_area(s))
+            and not setup.is_outside(aid)
             and occupied(s, now, setup)
         ]
         if active:
@@ -113,39 +113,38 @@ def strangers(
     setup: Setup,
     signals: dict[str, Signal],
     persons: dict[str, PersonResult],
-    tracked: list[TrackedPerson],
+    objects: list[TrackedObject],
     previous: StrangerResult | None,
     now: float,
 ) -> StrangerResult:
     """Persons outside the house that nobody can explain: no known face, nobody expected (arriving)."""
     res = StrangerResult()
     t = setup.timings
-    known_faces = {f for p in setup.persons for f in p.faces}
-
-    def outside(tp: TrackedPerson) -> bool:
-        return setup.is_outside(setup.camera_areas.get(tp.camera)) or bool(set(tp.zones) & setup.outside_zones)
-
+    known = _known_faces(setup)
     unknown = [
-        tp for tp in tracked if outside(tp) and tp.face not in known_faces and now - tp.first_seen >= t.stranger_grace
+        o
+        for o in people_objects(objects)
+        if setup.object_outside(o) and o.face not in known and now - o.first_seen >= t.stranger_grace
     ]
     n_frigate = len(unknown)
 
-    # without the MQTT event stream: person counts of outside cameras
-    n_counts = 0
-    for aid in setup.outside_areas:
-        n_counts += max(
-            (s.count for s in signals.values() if s.kind is Kind.CAMERA and s.area == aid and s.available), default=0
-        )
+    # without the MQTT event stream: person counts of outside cameras / zones
+    per_area: dict[str, int] = {}
+    for s in signals.values():
+        if s.kind is Kind.CAMERA and s.available and (aid := setup.signal_area(s)) and setup.is_outside(aid):
+            per_area[aid] = max(per_area.get(aid, 0), s.count)
     known_outside = sum(1 for p in persons.values() if p.area and setup.is_outside(p.area))
-    n_counts = max(0, n_counts - known_outside)
+    n_counts = max(0, sum(per_area.values()) - known_outside)
 
     expected = sum(1 for p in persons.values() if p.state == ARRIVING)
     n = max(0, max(n_frigate, n_counts) - expected)
     res.count = n
     if n:
-        res.cameras = sorted({tp.camera for tp in unknown})
-        first = min((tp.first_seen for tp in unknown), default=now)
+        res.cameras = sorted({o.camera for o in unknown})
+        res.zones = sorted({z for o in unknown for z in o.zones})
+        first = min((o.first_seen for o in unknown), default=now)
         res.since = previous.since if previous and previous.since else first
+        res.longest_s = round(now - first) if unknown else 0
         res.reasons.append(f"{n} unknown people outside")
         if expected:
             res.reasons.append(f"{expected} known people arriving were not counted")
@@ -178,8 +177,5 @@ def house(setup: Setup, persons: dict[str, PersonResult], areas: dict[str, AreaR
     else:
         res.state = UNKNOWN
         unknown = [p.name for p in household if p.state == UNKNOWN]
-        if unknown:
-            res.reasons.append("cannot see: " + ", ".join(unknown))
-        else:
-            res.reasons.append("people on the way")
+        res.reasons.append("cannot see: " + ", ".join(unknown) if unknown else "people on the way")
     return res

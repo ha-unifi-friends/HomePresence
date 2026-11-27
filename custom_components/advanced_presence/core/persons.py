@@ -1,20 +1,29 @@
-"""Where is each person? Room · home · arriving · leaving · away · unknown.
+"""Where is each person? Room · home · arriving · leaving · away · unknown – with a probability in %.
 
 Order of evidence (first match wins):
-1. **Room** – a recognised face on an inside camera, a room sensor (Bermuda) → that area.
+1. **Room** – recognised face on an inside camera (zone named like an area wins over the camera's area), room
+   sensor (Bermuda) → that area.
 2. **Leaving** – was inside, an entrance door opened after the last room evidence, and since then the person is
-   only seen by lagging sources (router/BLE still connected) while GPS or the room sensor already says "gone".
-3. **Inside** – router or BLE tracker home, or an unlock by the person's lock user → home (room unknown).
+   only seen by lagging sources (Wi-Fi/Bluetooth still connected) while GPS or the room sensor already says "gone".
+3. **Inside** – Wi-Fi or Bluetooth tracker home, or an unlock with the person's own code → home.
 4. **GPS home only** – coming from away this is **arriving** until an entry is confirmed (entrance door, Wi-Fi,
    room) or `arriving_max` passes; otherwise home.
-5. **Approaching** – GPS not home but closer than `approach_radius_m` and getting closer, or the face recognised on
-   an outside camera → arriving.
-6. Otherwise away (with the GPS zone, e.g. "work") or, without any usable source, unknown.
+5. **Entered** – was arriving (face outside, own car, GPS) and an entrance door opened since → home; kept for
+   `entered_hold` even without other sources.
+6. **Approaching** – GPS closer than `approach_radius_m` and getting closer, face on an outside camera, or the
+   person's licence plate recognised → arriving.
+7. **Remembered** – a person without trackers (child without phone) who was last seen at home by a fact (face,
+   entry, own code) stays home for `memory_hold`, with a probability that fades towards 50 %.
+8. Otherwise away (with the GPS zone, e.g. "work") or, without any usable source, unknown.
+
+The probability is computed independently from the decision (probability.py): `home_probability` from all sources,
+`probability` for the state that is shown.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .model import (
@@ -29,8 +38,27 @@ from .model import (
     PersonResult,
     Setup,
     Signal,
-    TrackedPerson,
+    TrackedObject,
 )
+from .probability import (
+    LR_DEFAULT,
+    LR_GPS_FAR,
+    LR_GPS_INACCURATE,
+    LR_LOCK,
+    LR_OUTSIDE,
+    ROOM_SURE,
+    combine,
+    lr_face,
+    pct,
+)
+
+# learned likelihood ratio of a source: (entity_id, kind, says_home) → ratio or None (not enough facts yet)
+LearnedLR = Callable[[str, Kind, bool], float | None]
+
+FAR_M = 5000.0
+FACT_AWAY_M = 2000.0
+GPS_INACCURATE_M = 100.0
+ENTRY_SETTLE = 60.0  # door movements this soon after an entry belong to the entry, not to leaving
 
 
 def distance_m(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -44,13 +72,15 @@ class _Memory:
     state: str = UNKNOWN
     since: float = 0.0
     arriving_since: float | None = None
+    entered_at: float | None = None
     last_area: str | None = None
     last_room_at: float = 0.0
+    last_fact_home: float | None = None
     distance: float | None = None
 
 
 class PersonLocator:
-    """Keeps a little memory per person (previous state, last area, last GPS distance)."""
+    """Keeps a little memory per person (previous state, last area, last GPS distance, last fact)."""
 
     def __init__(self) -> None:
         self._mem: dict[str, _Memory] = {}
@@ -60,13 +90,22 @@ class PersonLocator:
         person: Person,
         signals: dict[str, Signal],
         doors: list[Signal],
-        faces: list[TrackedPerson],
+        objects: list[TrackedObject],
         setup: Setup,
         now: float,
+        learned: LearnedLR | None = None,
     ) -> PersonResult:
         t = setup.timings
         mem = self._mem.setdefault(person.id, _Memory())
         res = PersonResult(id=person.id, name=person.name, household=person.household, state=UNKNOWN)
+        lrs: list[float] = []
+        facts_home: list[str] = []
+        facts_away: list[str] = []
+
+        def weigh(source: str, kind: Kind | None, says_home: bool, default: float) -> None:
+            lr = (learned(source, kind, says_home) if learned and kind else None) or default
+            lrs.append(lr)
+            res.evidence.append(f"{source}: {'home' if says_home else 'away'} ×{lr:.2g}")
 
         trackers = [signals[e] for e in person.trackers if e in signals and signals[e].available]
         gps = [s for s in trackers if s.kind is Kind.GPS]
@@ -74,36 +113,69 @@ class PersonLocator:
         local_home = [s for s in local if s.state == "home"]
         gps_home = [s for s in gps if s.state == "home"]
         zone = next((s.state for s in gps if s.state not in ("home", "not_home")), None)
+        for s in local:
+            weigh(s.entity_id, s.kind, s.state == "home", LR_DEFAULT[(s.kind, s.state == "home")])
 
-        # --- room evidence -------------------------------------------------------------------------------
-        room: tuple[str, str] | None = None  # (area, source)
+        # --- GPS distance and weight -------------------------------------------------------------------------
+        dist = None
+        for s in gps:
+            lat, lon = s.attrs.get("latitude"), s.attrs.get("longitude")
+            d = None
+            if setup.home and isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+                d = distance_m((float(lat), float(lon)), setup.home)
+                dist = d if dist is None else dist
+            acc = s.attrs.get("gps_accuracy")
+            if s.state == "home":
+                inaccurate = isinstance(acc, (int, float)) and acc > GPS_INACCURATE_M
+                weigh(s.entity_id, Kind.GPS, True, LR_GPS_INACCURATE if inaccurate else LR_DEFAULT[(Kind.GPS, True)])
+            else:
+                weigh(s.entity_id, Kind.GPS, False, LR_GPS_FAR if d and d > FAR_M else LR_DEFAULT[(Kind.GPS, False)])
+                if d is not None and d > FACT_AWAY_M and not (isinstance(acc, (int, float)) and acc > d / 4):
+                    facts_away.append(s.entity_id)
+
+        # --- room evidence -----------------------------------------------------------------------------------
+        room: tuple[str, str, float] | None = None  # (area, source, how sure the room is)
         room_sensors_valid = False
-        for f in faces:
-            area = setup.camera_areas.get(f.camera)
-            if f.face in person.faces and now - f.last_seen <= t.face_ttl and area and not setup.is_outside(area):
-                room = (area, f"face:{f.camera}")
+        fresh = [o for o in objects if now - o.last_seen <= t.face_ttl]
+        my_faces = [o for o in fresh if o.label == "person" and o.face in person.faces]
+        for o in my_faces:
+            area = setup.object_area(o)
+            if area and not setup.object_outside(o):
+                room = (area, f"face:{o.camera}", ROOM_SURE["face"] * (o.score if o.score else 1.0))
+                weigh(f"face:{o.camera}", None, True, lr_face(o.score))
+                facts_home.append(f"face:{o.camera}")
                 break
         for e in person.rooms:
             s = signals.get(e)
-            if s is None or s.state.lower() in NO_ROOM:
+            if s is None or not s.available:
+                continue
+            in_room = s.state.lower() not in NO_ROOM
+            weigh(e, Kind.ROOM, in_room, LR_DEFAULT[(Kind.ROOM, in_room)])
+            if not in_room:
                 continue
             room_sensors_valid = True
             area = s.attrs.get("area_id") or setup.area_of_name(s.state)
             if area and room is None:
-                room = (str(area), e)
+                room = (str(area), e, ROOM_SURE["room"])
         if room:
             mem.last_area, mem.last_room_at = room[0], now
 
-        outside_face = next(
+        outside_face = next((o for o in my_faces if setup.object_outside(o)), None)
+        if outside_face:
+            weigh(f"face:{outside_face.camera}", None, True, LR_OUTSIDE)
+        plate = next(
             (
-                f
-                for f in faces
-                if f.face in person.faces
-                and now - f.last_seen <= t.face_ttl
-                and (setup.is_outside(setup.camera_areas.get(f.camera)) or set(f.zones) & setup.outside_zones)
+                o
+                for o in objects
+                if o.label == "car"
+                and o.plate
+                and _plate_match(o.plate, person.plates)
+                and now - o.last_seen <= t.plate_ttl
             ),
             None,
         )
+        if plate:
+            weigh(f"plate:{plate.camera}", None, True, LR_OUTSIDE)
 
         unlock = next(
             (
@@ -116,15 +188,11 @@ class PersonLocator:
             ),
             None,
         )
+        if unlock:
+            weigh(unlock.entity_id, None, True, LR_LOCK)
+            facts_home.append(unlock.entity_id)
 
-        # --- GPS distance --------------------------------------------------------------------------------
-        dist = None
-        if setup.home:
-            for s in gps:
-                lat, lon = s.attrs.get("latitude"), s.attrs.get("longitude")
-                if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
-                    dist = distance_m((float(lat), float(lon)), setup.home)
-                    break
+        # --- approaching -------------------------------------------------------------------------------------
         approaching = (
             dist is not None
             and dist <= t.approach_radius_m
@@ -132,8 +200,7 @@ class PersonLocator:
             and mem.distance - dist >= t.approach_step_m
         )
         prev = mem.state
-        # still approaching: arriving before, within the radius and not moving away again
-        if (
+        if (  # still approaching: arriving before, within the radius and not moving away again
             not approaching
             and prev == ARRIVING
             and dist is not None
@@ -145,34 +212,38 @@ class PersonLocator:
             approaching = True
         if dist is not None:
             res.distance_m = round(dist)
-            # keep the reference point while waiting for the next fix, so slow progress still adds up
             if mem.distance is None or abs(mem.distance - dist) >= t.approach_step_m:
-                mem.distance = dist
+                mem.distance = dist  # keep the reference point while waiting, so slow progress still adds up
 
         was_inside = prev not in (ARRIVING, LEAVING, AWAY, UNKNOWN)
         door_at = max((d.changed for d in doors if d.state == "on" or now - d.changed <= t.leaving_max), default=None)
         gps_gone = bool(gps) and not gps_home
         room_gone = bool(person.rooms) and not room_sensors_valid
         room_available = any(signals[e].available for e in person.rooms if e in signals)
+        entered_now = (
+            prev == ARRIVING and mem.arriving_since is not None and any(d.changed >= mem.arriving_since for d in doors)
+        )
+        # far away by a GPS fix that is newer than the last entry (a lagging fix does not undo an entry)
+        far = dist is not None and dist > t.approach_radius_m and any(s.fresh_at > (mem.entered_at or 0.0) for s in gps)
 
-        # --- decision ------------------------------------------------------------------------------------
+        # --- decision ----------------------------------------------------------------------------------------
+        p_state: float | None = None  # probability of a transitional state (arriving/leaving)
         if room:
             state = room[0]
-            conf = "high" if (local_home or gps_home or room[1].startswith("face")) else "medium"
             res.sources.append(room[1])
             res.reasons.append(f"room from {room[1]}")
         elif (
             was_inside
             and door_at is not None
             and door_at >= mem.last_room_at
+            and (mem.entered_at is None or door_at > mem.entered_at + ENTRY_SETTLE)
             and now - door_at <= t.leaving_max
             and (gps_gone or (room_gone and not local_home))
         ) or (prev == LEAVING and gps_gone and local_home and now - mem.since <= 3 * t.leaving_max):
-            state, conf = LEAVING, "medium"
+            state, p_state = LEAVING, 0.7
             res.reasons.append("entrance door opened, then gone from GPS/room; Wi-Fi/Bluetooth not yet")
         elif local_home or unlock:
             state = HOME
-            conf = "high" if len(local_home) + len(gps_home) + (1 if unlock else 0) > 1 else "medium"
             res.sources += [s.entity_id for s in local_home] + ([unlock.entity_id] if unlock else [])
             res.reasons.append("connected at home" if local_home else "unlocked with own code")
         elif gps_home:
@@ -182,51 +253,109 @@ class PersonLocator:
                 mem.arriving_since = start
                 entered = any(d.changed >= start for d in doors)
                 if entered or now - start > t.arriving_max:
-                    state, conf = HOME, "medium" if entered else "low"
+                    state = HOME
                     res.reasons.append("GPS home, entrance door opened" if entered else "GPS home for a while")
+                    if entered:
+                        mem.entered_at = now
                 else:
-                    state, conf = ARRIVING, "medium"
+                    state, p_state = ARRIVING, 0.75
                     res.reasons.append("GPS home, not inside yet")
             else:
-                state, conf = HOME, "low"
+                state = HOME
                 res.reasons.append("GPS home")
-        elif approaching or outside_face:
-            state, conf = ARRIVING, "medium"
+        elif entered_now or (mem.entered_at is not None and now - mem.entered_at <= t.entered_hold and not far):
+            state = HOME
+            if entered_now:
+                mem.entered_at = now
+                facts_home.append("entrance")
+            weigh("entrance", None, True, LR_LOCK if entered_now else 4.0)
+            res.reasons.append("came in through an entrance door after arriving")
+        elif approaching or outside_face or plate:
+            state = ARRIVING
             if outside_face:
                 res.sources.append(f"face:{outside_face.camera}")
                 res.reasons.append(f"face recognised at {outside_face.camera}")
-            else:
+                p_state = outside_face.score or 0.8
+            if plate:
+                res.sources.append(f"plate:{plate.camera}")
+                res.reasons.append(f"own car ({plate.plate}) at {plate.camera}")
+                p_state = max(p_state or 0, plate.score or 0.85)
+            if approaching and not (outside_face or plate):
                 res.reasons.append(f"{round(dist or 0)} m away and getting closer")
+                p_state = 0.6 + 0.3 * (1 - (dist or 0) / t.approach_radius_m)
+        elif not trackers and mem.last_fact_home is not None and now - mem.last_fact_home <= t.memory_hold:
+            state = HOME
+            age = now - mem.last_fact_home
+            lrs.append(math.exp(math.log(lr_face(0.9)) * (1 - age / t.memory_hold)))  # fades to ×1 = 50 %
+            res.evidence.append(f"last seen at home {round(age / 60)} min ago")
+            res.reasons.append(f"last seen at home {round(age / 60)} min ago, no tracker")
         elif trackers or room_available:
-            state, conf = AWAY, "high" if gps else ("medium" if trackers else "low")
+            state = AWAY
             res.sources += [s.entity_id for s in trackers]
             res.reasons.append(f"in zone {zone}" if zone else "no source sees the person at home")
         else:
-            state, conf = UNKNOWN, "low"
+            state = UNKNOWN
             res.reasons.append("no usable source")
 
+        # --- memory ------------------------------------------------------------------------------------------
         if state == ARRIVING:
             if mem.arriving_since is None:
                 mem.arriving_since = now
         else:
             mem.arriving_since = None
+        if state in (AWAY, LEAVING) or far:
+            mem.entered_at = None
+            mem.last_fact_home = None
+        if facts_home:
+            mem.last_fact_home = now
         if state != prev:
             mem.state, mem.since = state, now
+
+        # --- probability -------------------------------------------------------------------------------------
+        p_home = combine(lrs)
+        if state == UNKNOWN:
+            p = None
+        elif state == AWAY:
+            p = None if p_home is None else 1 - p_home
+        elif state in (ARRIVING, LEAVING):
+            p = p_state
+        elif state == HOME:
+            p = p_home
+        else:  # an area
+            p = None if p_home is None else p_home * room[2] if room else p_home
+        res.home_probability = pct(p_home)
+        res.probability = pct(p)
+        res.confidence = "high" if (p or 0) >= 0.9 else "medium" if (p or 0) >= 0.7 else "low"
 
         res.state = state
         res.area = state if state not in (HOME, ARRIVING, LEAVING, AWAY, UNKNOWN) else None
         res.zone = zone if state == AWAY else None
-        res.confidence = conf
         res.since = mem.since
         res.last_area = mem.last_area
+        res.facts = {"home": facts_home, "away": facts_away}
         return res
 
     # ------------------------------------------------------------------------------------- persistence
     def dump(self) -> dict:
-        return {k: {"state": m.state, "since": m.since, "last_area": m.last_area} for k, m in self._mem.items()}
+        return {
+            k: {"state": m.state, "since": m.since, "last_area": m.last_area, "last_fact_home": m.last_fact_home}
+            for k, m in self._mem.items()
+        }
 
     def load(self, data: dict) -> None:
         for k, v in (data or {}).items():
             self._mem[k] = _Memory(
-                state=v.get("state", UNKNOWN), since=v.get("since", 0.0), last_area=v.get("last_area")
+                state=v.get("state", UNKNOWN),
+                since=v.get("since", 0.0),
+                last_area=v.get("last_area"),
+                last_fact_home=v.get("last_fact_home"),
             )
+
+
+def _norm(plate: str) -> str:
+    return "".join(ch for ch in plate.upper() if ch.isalnum())
+
+
+def _plate_match(seen: str, mine: tuple[str, ...]) -> bool:
+    n = _norm(seen)
+    return any(n == _norm(p) for p in mine)

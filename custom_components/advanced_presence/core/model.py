@@ -43,6 +43,11 @@ class Signal:
     changed: float  # last_changed as UNIX timestamp
     area: str | None = None  # area_id of the entity (or its device)
     attrs: Mapping[str, Any] = field(default_factory=dict)
+    updated: float | None = None  # last_updated (attributes too, e.g. a new GPS fix); None = same as changed
+
+    @property
+    def fresh_at(self) -> float:
+        return self.updated if self.updated is not None else self.changed
 
     @property
     def available(self) -> bool:
@@ -75,6 +80,7 @@ class Person:
     rooms: tuple[str, ...] = ()  # room sensors (Bermuda *_area)
     faces: tuple[str, ...] = ()  # face names in Frigate
     lock_users: tuple[str, ...] = ()  # values of a lock's changed_by / user attribute
+    plates: tuple[str, ...] = ()  # licence plates (or Frigate known-plate names) of the person's cars
 
     @property
     def sources(self) -> tuple[str, ...]:
@@ -92,6 +98,9 @@ class Timings:
     approach_radius_m: float = 1000  # closer than this and getting closer = arriving
     approach_step_m: float = 50  # minimum progress between two GPS fixes to count as approaching
     stranger_grace: float = 10  # Frigate needs a moment to recognise a face
+    plate_ttl: float = 300  # a recognised licence plate means "arriving" for this long
+    entered_hold: float = 600  # after a confirmed entry, home is kept this long without other sources
+    memory_hold: float = 7200  # a person without trackers stays "home" this long after the last fact
     empty_settle: float = 1800  # house empty this long before learning treats activity as noise
 
 
@@ -120,15 +129,39 @@ class Setup:
     def is_outside(self, area: str | None) -> bool:
         return area is not None and area in self.outside_areas
 
+    def object_area(self, obj: TrackedObject) -> str | None:
+        """Where a Frigate object is: a zone named like an area wins over the camera's area."""
+        for z in obj.zones:
+            if aid := self.area_of_name(z) or self.area_of_name(z.replace("_", " ")):
+                return aid
+        return self.camera_areas.get(obj.camera)
+
+    def object_outside(self, obj: TrackedObject) -> bool:
+        return self.is_outside(self.object_area(obj)) or bool(set(obj.zones) & self.outside_zones)
+
+    def signal_area(self, s: Signal) -> str | None:
+        """Area of a signal; Frigate zone counters (sensor.<zone>_person_count) often have none – use the name."""
+        if s.area or s.kind is not Kind.CAMERA:
+            return s.area
+        oid = s.entity_id.partition(".")[2]
+        for suffix in ("_person_count", "_person_occupancy"):
+            if oid.endswith(suffix):
+                base = oid.removesuffix(suffix)
+                return self.area_of_name(base) or self.area_of_name(base.replace("_", " "))
+        return None
+
 
 @dataclass(frozen=True, slots=True)
-class TrackedPerson:
-    """A person object Frigate is tracking right now."""
+class TrackedObject:
+    """A person or a car Frigate is tracking right now."""
 
     id: str
+    label: str  # person · car
     camera: str
     zones: tuple[str, ...]
-    face: str | None
+    face: str | None  # recognised face (persons)
+    score: float | None  # recognition score of face or plate
+    plate: str | None  # recognised plate or known-plate name (cars)
     first_seen: float
     last_seen: float
 
@@ -158,6 +191,10 @@ class PersonResult:
     since: float = 0.0
     last_area: str | None = None
     distance_m: float | None = None
+    probability: int | None = None  # % that the state is right
+    home_probability: int | None = None  # % that the person is at home (house or property)
+    evidence: list[str] = field(default_factory=list)  # each source with its weight
+    facts: dict[str, list[str]] = field(default_factory=dict)  # "home"/"away" → sources (for learning)
 
     @property
     def inside(self) -> bool:
@@ -180,6 +217,7 @@ class AreaResult:
 class GuestResult:
     count: int = 0
     visitors: list[str] = field(default_factory=list)  # named visitors (person ids)
+    faces: list[str] = field(default_factory=list)  # faces Frigate knows that belong to no configured person
     estimates: dict[str, int] = field(default_factory=dict)  # per method
     reasons: list[str] = field(default_factory=list)
 
@@ -188,7 +226,9 @@ class GuestResult:
 class StrangerResult:
     count: int = 0
     cameras: list[str] = field(default_factory=list)
+    zones: list[str] = field(default_factory=list)
     since: float | None = None
+    longest_s: int = 0  # longest time one unknown person has been around (loitering)
     reasons: list[str] = field(default_factory=list)
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections.abc import Callable
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -111,18 +112,26 @@ class PresenceCoordinator(DataUpdateCoordinator[Result]):
 
         prefix = str(self.options.get(CONF_FRIGATE_PREFIX) or DEFAULT_FRIGATE_PREFIX).strip("/")
 
-        @callback
-        def on_message(msg: Any) -> None:
-            try:
-                event = json.loads(msg.payload)
-            except (TypeError, ValueError):
-                return
-            if isinstance(event, dict):
-                self.engine.frigate.handle(event, time.time())
+        def handler(update: bool) -> Callable[[Any], None]:
+            @callback
+            def on_message(msg: Any) -> None:
+                try:
+                    data = json.loads(msg.payload)
+                except (TypeError, ValueError):
+                    return
+                if not isinstance(data, dict):
+                    return
+                if update:
+                    self.engine.frigate.handle_update(data, time.time())
+                else:
+                    self.engine.frigate.handle(data, time.time())
                 self.hass.async_create_task(self.async_request_refresh(), eager_start=True)
 
+            return on_message
+
         try:
-            self._unsubs.append(await mqtt.async_subscribe(self.hass, f"{prefix}/events", on_message))
+            self._unsubs.append(await mqtt.async_subscribe(self.hass, f"{prefix}/events", handler(False)))
+            self._unsubs.append(await mqtt.async_subscribe(self.hass, f"{prefix}/tracked_object_update", handler(True)))
         except Exception as err:  # noqa: BLE001 – MQTT is optional
             LOGGER.warning("Could not subscribe to Frigate events: %s", err)
 

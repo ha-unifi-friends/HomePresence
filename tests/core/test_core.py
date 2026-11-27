@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from custom_components.advanced_presence.core import Engine, Kind, Person, Setup, Signal, classify
 from custom_components.advanced_presence.core.frigate import FrigateTracker
-from custom_components.advanced_presence.core.learning import NOISY_HITS
+from custom_components.advanced_presence.core.learning import NOISY_HITS, RELIABILITY_EVERY, RELIABILITY_MIN
 from custom_components.advanced_presence.core.model import ARRIVING, AWAY, HOME, LEAVING, UNKNOWN
 
 HOME_LL = (47.5, 9.0)
@@ -18,8 +18,9 @@ ANNA = Person(
     faces=("Anna",),
     lock_users=("Anna",),
 )
-BEN = Person("ben", "Ben", trackers=("device_tracker.ben_gps",))
+BEN = Person("ben", "Ben", trackers=("device_tracker.ben_gps",), plates=("TG 123 456",))
 MIA = Person("mia", "Mia")  # child without phone
+MIA_FACE = Person("mia", "Mia", faces=("Mia",))  # child without phone, face known to Frigate
 OMA = Person("oma", "Oma", household=False, trackers=("device_tracker.oma_wifi",))
 
 
@@ -71,7 +72,8 @@ def test_room_from_bermuda_sensor_by_area_name():
     e = Engine(setup())
     r = run(e, 100, sig("sensor.anna_area", Kind.ROOM, "Küche"), sig("device_tracker.anna_wifi", Kind.ROUTER, "home"))
     assert r.persons["anna"].state == "kueche"
-    assert r.persons["anna"].confidence == "high"
+    assert r.persons["anna"].home_probability == 99
+    assert r.persons["anna"].probability == 79  # at home for sure, the room itself is Bermuda's best guess
     assert r.areas["kueche"].people == ["anna"]
 
 
@@ -110,7 +112,7 @@ def test_arriving_times_out_to_home():
     run(e, 60, gps("device_tracker.ben_gps", "home"))
     r = run(e, 60 + 601, gps("device_tracker.ben_gps", "home"))
     assert r.persons["ben"].state == HOME
-    assert r.persons["ben"].confidence == "low"
+    assert r.persons["ben"].probability == 89  # GPS alone
 
 
 def test_approaching_within_radius_is_arriving_and_holds():
@@ -399,3 +401,223 @@ def test_ignored_sensor_does_not_keep_house_occupied():
     assert r.house.state == "empty"
     assert r.guests.count == 0
     assert r.areas["kueche"].occupied  # the room itself still shows the activity
+
+
+# ------------------------------------------------------------------------------------------ probability
+def test_probability_wifi_and_gps_home():
+    e = Engine(setup())
+    r = run(e, 100, sig("device_tracker.anna_wifi", Kind.ROUTER, "home"), gps("device_tracker.anna_gps", "home"))
+    assert r.persons["anna"].probability == 99
+    assert r.persons["anna"].confidence == "high"
+
+
+def test_probability_away_far():
+    e = Engine(setup())
+    r = run(e, 100, gps("device_tracker.ben_gps", "not_home", ll=north(20000)))
+    assert r.persons["ben"].state == AWAY
+    assert r.persons["ben"].probability == 98
+    assert r.persons["ben"].home_probability == 2
+
+
+def test_probability_conflict_is_uncertain():
+    e = Engine(setup())
+    r = run(
+        e,
+        100,
+        sig("device_tracker.anna_wifi", Kind.ROUTER, "home"),
+        gps("device_tracker.anna_gps", "not_home", ll=north(3000)),
+    )
+    p = r.persons["anna"]
+    assert p.state == HOME
+    assert 50 <= p.probability <= 70  # Wi-Fi says home, GPS says away
+    assert p.confidence == "low"
+    assert any("anna_wifi" in x for x in p.evidence)
+
+
+def test_inaccurate_gps_counts_less():
+    e = Engine(setup())
+    fix = Signal(
+        "device_tracker.ben_gps", Kind.GPS, "home", 0, attrs={"latitude": 47.5, "longitude": 9.0, "gps_accuracy": 400}
+    )
+    assert run(e, 100, fix).persons["ben"].probability == 75
+
+
+def test_unknown_person_has_no_probability():
+    e = Engine(setup(persons=(ANNA, MIA)))
+    p = run(e, 100).persons["mia"]
+    assert p.probability is None and p.home_probability is None
+
+
+# ------------------------------------------------------------------------------------------ frigate
+def test_zone_named_like_area_wins_over_camera_area():
+    e = Engine(setup())
+    e.frigate.handle(
+        {
+            "type": "new",
+            "after": {
+                "id": "1",
+                "label": "person",
+                "camera": "wohnzimmer_cam",
+                "current_zones": ["kueche"],
+                "sub_label": ["Anna", 0.95],
+            },
+        },
+        95,
+    )
+    assert run(e, 100).persons["anna"].state == "kueche"
+
+
+def test_face_score_sets_probability():
+    e = Engine(setup())
+    e.frigate.handle(
+        {
+            "type": "new",
+            "after": {"id": "1", "label": "person", "camera": "wohnzimmer_cam", "sub_label": ["Anna", 0.9]},
+        },
+        95,
+    )
+    p = run(e, 100).persons["anna"]
+    assert p.state == "wohnzimmer"
+    assert p.probability == 84  # 0.98 at home × 0.95 · 0.9 room
+
+
+def test_tracked_object_update_face():
+    e = Engine(setup())
+    e.frigate.handle({"type": "new", "after": {"id": "1", "label": "person", "camera": "wohnzimmer_cam"}}, 90)
+    e.frigate.handle_update({"type": "face", "id": "1", "name": "Anna", "score": 0.97, "camera": "wohnzimmer_cam"}, 95)
+    assert run(e, 100).persons["anna"].state == "wohnzimmer"
+
+
+def test_own_car_plate_is_arriving_then_door_is_home():
+    e = Engine(setup())
+    far = gps("device_tracker.ben_gps", "not_home", ll=north(3000))  # GPS lags behind
+    run(e, 0, far)
+    e.frigate.handle(
+        {
+            "type": "new",
+            "after": {"id": "c1", "label": "car", "camera": "einfahrt", "recognized_license_plate": "TG123456"},
+        },
+        100,
+    )
+    r = run(e, 101, far)
+    assert r.persons["ben"].state == ARRIVING
+    assert r.persons["ben"].probability == 85
+    door = sig("binary_sensor.haustuer", Kind.DOOR, "on", at=130, area="eingang")
+    r = run(e, 131, far, door)
+    assert r.persons["ben"].state == HOME
+    r = run(e, 400, far, sig("binary_sensor.haustuer", Kind.DOOR, "off", at=140, area="eingang"))
+    assert r.persons["ben"].state == HOME  # entry kept although GPS still says away
+
+
+def test_lpr_update_with_known_plate_name():
+    e = Engine(setup(persons=(Person("ben", "Ben", plates=("Bens Auto",)),)))
+    e.frigate.handle_update(
+        {"type": "lpr", "id": "c1", "name": "Bens Auto", "plate": "TG123456", "score": 0.9, "camera": "einfahrt"}, 100
+    )
+    assert run(e, 101).persons["ben"].state == ARRIVING
+
+
+def test_child_seen_by_face_stays_home_and_fades():
+    e = Engine(setup(persons=(ANNA, MIA_FACE)))
+    e.frigate.handle(
+        {"type": "new", "after": {"id": "1", "label": "person", "camera": "wohnzimmer_cam", "sub_label": ["Mia", 0.9]}},
+        0,
+    )
+    assert run(e, 1).persons["mia"].state == "wohnzimmer"
+    e.frigate.handle({"type": "end", "after": {"id": "1", "label": "person", "end_time": 10}}, 10)
+    r1 = run(e, 600).persons["mia"]
+    r2 = run(e, 5400).persons["mia"]
+    assert r1.state == HOME and r2.state == HOME
+    assert r1.probability > r2.probability > 50
+    assert run(e, 8000).persons["mia"].state == UNKNOWN
+
+
+def test_frigate_known_face_not_in_household_is_named_guest():
+    e = Engine(setup())
+    e.frigate.handle(
+        {
+            "type": "new",
+            "after": {"id": "1", "label": "person", "camera": "wohnzimmer_cam", "sub_label": ["Gotti", 0.9]},
+        },
+        95,
+    )
+    g = run(e, 100, sig("device_tracker.anna_wifi", Kind.ROUTER, "home")).guests
+    assert g.faces == ["Gotti"]
+    assert g.count >= 1
+
+
+def test_stranger_loitering_and_zones():
+    e = Engine(setup())
+    e.frigate.handle(
+        {
+            "type": "new",
+            "after": {
+                "id": "x",
+                "label": "person",
+                "camera": "einfahrt",
+                "current_zones": ["haustuer"],
+                "start_time": 100,
+            },
+        },
+        100,
+    )
+    r = run(e, 160)
+    assert r.strangers.zones == ["haustuer"]
+    assert r.strangers.longest_s == 60
+
+
+def test_outside_zone_on_inside_camera():
+    e = Engine(setup(outside_zones=frozenset({"strasse"})))
+    e.frigate.handle(
+        {
+            "type": "new",
+            "after": {
+                "id": "x",
+                "label": "person",
+                "camera": "wohnzimmer_cam",
+                "current_zones": ["strasse"],
+                "start_time": 0,
+            },
+        },
+        0,
+    )
+    assert run(e, 30).strangers.count == 1
+
+
+def test_zone_counter_without_area_uses_its_name():
+    e = Engine(setup())
+    r = run(e, 100, sig("sensor.garten_person_count", Kind.CAMERA, "1"))
+    assert r.areas["garten"].count == 1
+    assert r.strangers.count == 1
+
+
+# ------------------------------------------------------------------------------------------ reliability
+def test_reliability_is_learned_from_facts():
+    """A Wi-Fi tracker that often says 'away' while a face proves Anna at home gets a weaker 'away' ratio."""
+    e = Engine(setup())
+    face = {
+        "type": "update",
+        "after": {"id": "1", "label": "person", "camera": "wohnzimmer_cam", "sub_label": ["Anna", 0.95]},
+    }
+    t = 0.0
+    for i in range(RELIABILITY_MIN + 2):  # at home, face proves it, Wi-Fi says away every second time
+        t += RELIABILITY_EVERY + 1
+        e.frigate.handle(face, t)
+        run(e, t, sig("device_tracker.anna_wifi", Kind.ROUTER, "home" if i % 2 else "not_home"))
+    e.frigate.handle({"type": "end", "after": {"id": "1", "label": "person", "end_time": t}}, t)
+    for _ in range(RELIABILITY_MIN + 2):  # away by GPS far away, Wi-Fi says away
+        t += RELIABILITY_EVERY + 1
+        run(
+            e,
+            t,
+            sig("device_tracker.anna_wifi", Kind.ROUTER, "not_home"),
+            gps("device_tracker.anna_gps", "not_home", ll=north(10000)),
+        )
+    lr_away = e.learner.likelihood("device_tracker.anna_wifi", Kind.ROUTER, False)
+    lr_home = e.learner.likelihood("device_tracker.anna_wifi", Kind.ROUTER, True)
+    assert lr_away is not None and lr_away > 0.25  # "away" from this Wi-Fi means less than the default
+    assert lr_home is not None and lr_home > 5
+    data = e.learner.dump()
+    e2 = Engine(setup())
+    e2.learner.load(data)
+    assert e2.learner.likelihood("device_tracker.anna_wifi", Kind.ROUTER, False) == lr_away

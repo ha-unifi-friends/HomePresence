@@ -67,28 +67,61 @@
           "trackers": "Additional trackers",
           "rooms": "Room sensors",
           "faces": "Frigate face names",
-          "lock_users": "Lock users (changed_by)"
+          "lock_users": "Lock users (changed_by)",
+          "plates": "Licence plates (or Frigate known-plate names)"
         }
       }
     }
   },
   "entity": {
     "binary_sensor": {
-      "area": { "name": "{area} occupied" },
-      "guests_present": { "name": "Guests present" },
-      "house_occupied": { "name": "House occupied" },
-      "strangers_nearby": { "name": "Strangers nearby" }
+      "area": {
+        "name": "{area} occupied"
+      },
+      "guests_present": {
+        "name": "Guests present"
+      },
+      "house_occupied": {
+        "name": "House occupied"
+      },
+      "strangers_nearby": {
+        "name": "Strangers nearby"
+      }
     },
     "sensor": {
-      "guests": { "name": "Guests", "unit_of_measurement": "people" },
-      "house": { "name": "House", "state": { "occupied": "Occupied", "empty": "Empty" } },
-      "household_home": { "name": "Household at home", "unit_of_measurement": "people" },
-      "person": { "name": "{person}" },
-      "strangers": { "name": "Strangers", "unit_of_measurement": "people" },
-      "suggestions": { "name": "Suggestions" }
+      "guests": {
+        "name": "Guests",
+        "unit_of_measurement": "people"
+      },
+      "house": {
+        "name": "House",
+        "state": {
+          "occupied": "Occupied",
+          "empty": "Empty"
+        }
+      },
+      "household_home": {
+        "name": "Household at home",
+        "unit_of_measurement": "people"
+      },
+      "person": {
+        "name": "{person}"
+      },
+      "strangers": {
+        "name": "Strangers",
+        "unit_of_measurement": "people"
+      },
+      "suggestions": {
+        "name": "Suggestions"
+      },
+      "home_probability": {
+        "name": "{person} at home probability"
+      }
     },
     "switch": {
-      "guest_mode": { "name": "Guest mode" }
+      "guest_mode": {
+        "name": "Guest mode"
+      }
     }
   },
   "services": {
@@ -96,18 +129,36 @@
       "name": "Accept suggestion",
       "description": "Take over a learned suggestion: ignore a noisy sensor or a stationary device, or assign a device to a person.",
       "fields": {
-        "kind": { "name": "Kind", "description": "noisy, stationary or belongs_to" },
-        "entity_id": { "name": "Entity", "description": "The sensor or tracker of the suggestion." },
-        "person": { "name": "Person", "description": "For belongs_to: the person id (object id of the person entity)." }
+        "kind": {
+          "name": "Kind",
+          "description": "noisy, stationary or belongs_to"
+        },
+        "entity_id": {
+          "name": "Entity",
+          "description": "The sensor or tracker of the suggestion."
+        },
+        "person": {
+          "name": "Person",
+          "description": "For belongs_to: the person id (object id of the person entity)."
+        }
       }
     },
     "dismiss_suggestion": {
       "name": "Dismiss suggestion",
       "description": "Say no to a suggestion; it is not shown again.",
       "fields": {
-        "kind": { "name": "Kind", "description": "noisy, stationary or belongs_to" },
-        "entity_id": { "name": "Entity", "description": "The sensor or tracker of the suggestion." },
-        "person": { "name": "Person", "description": "For belongs_to: the person id." }
+        "kind": {
+          "name": "Kind",
+          "description": "noisy, stationary or belongs_to"
+        },
+        "entity_id": {
+          "name": "Entity",
+          "description": "The sensor or tracker of the suggestion."
+        },
+        "person": {
+          "name": "Person",
+          "description": "For belongs_to: the person id."
+        }
       }
     }
   }

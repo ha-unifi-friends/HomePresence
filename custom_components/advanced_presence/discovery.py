@@ -76,6 +76,7 @@ def _person(hass: HomeAssistant, entity_id: str, household: bool, extra: dict[st
         rooms=tuple(dict.fromkeys(rooms)),
         faces=tuple(extra.get("faces") or [name]),  # default: Frigate face named like the person
         lock_users=tuple(extra.get("lock_users") or [name]),
+        plates=tuple(extra.get("plates") or ()),
     )
 
 
@@ -126,6 +127,7 @@ def to_signal(state: State, info: EntityInfo | None, guest_wifi: frozenset[str])
         changed=state.last_changed.timestamp(),
         area=info.area if info else None,
         attrs=dict(state.attributes),
+        updated=state.last_updated.timestamp(),
     )
 
 

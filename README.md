@@ -6,7 +6,7 @@
 
 [🇬🇧 English](#english) · [🇩🇪 Deutsch](#deutsch) · [Concept (DE)](docs/CONCEPT.md)
 
-> ⚠️ **Early version (0.1).** For comfort automations (lights, heating, greetings, notifications). It does **not**
+> ⚠️ **Early version (0.2).** For comfort automations (lights, heating, greetings, notifications). It does **not**
 > arm or disarm an alarm system.
 
 ---
@@ -17,10 +17,11 @@
 
 | Entity | State | Attributes |
 |---|---|---|
-| `sensor.advanced_presence_<person>` | area name · `home` · `arriving` · `leaving` · `away` · *unknown* | `status`, `area_id`, `zone`, `confidence`, `since`, `last_area`, `distance_m`, `sources`, `reasons` |
-| `sensor.advanced_presence_guests` | number of guests (at least) | `visitors`, `estimates`, `reasons` |
+| `sensor.advanced_presence_<person>` | area name · `home` · `arriving` · `leaving` · `away` · *unknown* | `probability` (%), `home_probability` (%), `status`, `area_id`, `zone`, `confidence`, `since`, `last_area`, `distance_m`, `sources`, `evidence`, `reasons` |
+| `sensor.advanced_presence_<person>_at_home_probability` | % the person is at home | |
+| `sensor.advanced_presence_guests` | number of guests (at least) | `visitors`, `faces`, `estimates`, `reasons` |
 | `binary_sensor.advanced_presence_guests_present` | on / off | |
-| `sensor.advanced_presence_strangers` | unknown people outside | `cameras`, `since`, `reasons` |
+| `sensor.advanced_presence_strangers` | unknown people outside | `cameras`, `zones`, `since`, `longest_s`, `reasons` |
 | `binary_sensor.advanced_presence_strangers_nearby` | on / off | |
 | `sensor.advanced_presence_household_at_home` | household members at home | |
 | `sensor.advanced_presence_house` | occupied · empty · *unknown* | `arriving`, `reasons` |
@@ -36,6 +37,14 @@ Per person, the first matching evidence wins: **room** (face on an inside camera
 (entrance door, then gone from GPS/room while Wi-Fi still lags) → **home** (Wi-Fi/Bluetooth, own lock code) →
 **arriving** (GPS home but not inside yet, or approaching within 1 km, or face on an outside camera) → **away**.
 A person without any source (a child without a phone) is *unknown*, never *away*.
+
+**Probability in %:** every source has a likelihood ratio (Wi-Fi home ×20, GPS away ×0.07, face inside ×(1+60·score)
+…), multiplied on 50 % odds and kept within 1–99 %. It is computed apart from the decision, so conflicting sources
+show up as a low percentage. Each tracker's own ratio is learned from facts over time.
+
+**Frigate:** person counts per camera or zone (no set-up), and with MQTT faces with score, licence plates
+(Frigate 0.16+ `tracked_object_update`), zones named like areas, outside zones. Own car in the driveway or own face
+outside → *arriving*; then an entrance door → *home*. Faces Frigate knows that belong to nobody here → named guests.
 
 Guests and strangers are **lower bounds** from several methods (named visitors, steady presence in rooms nobody of
 the household is in, inside camera counts, guest Wi-Fi devices, activity while everybody is away, guest mode).
@@ -64,7 +73,8 @@ Requirements: Home Assistant 2025.1 or newer. Frigate faces and outside persons 
 Bewegung, mmWave-Präsenz, Türen, Schlösser und Frigate zu einer klaren Antwort pro Person zusammenführt, dazu Muster
 wie *Gäste im Haus* und *Fremde in der Nähe*. Lokal, erklärbar, ohne Cloud.
 
-- **Pro Person:** Raum · `home` · `arriving` · `leaving` · `away` – mit Sicherheit, Quellen und Gründen.
+- **Pro Person:** Raum · `home` · `arriving` · `leaving` · `away` – mit **Wahrscheinlichkeit in %**, Quellen und Gründen.
+- **Frigate:** Personen pro Kamera/Zone, Gesichter mit Score, Kennzeichen (eigenes Auto → kommt heim), Fremde draussen.
 - **Muster:** Gäste (mindestens N, mit Namen, wenn bekannt), Fremde draussen, Haus belegt/leer, jeder Bereich belegt.
 - **Auto-Muster:** lernt laute Sensoren, Gerät → Person und stationäre Geräte – nur als Vorschlag.
 - **Robust:** schlägt eine Auswertung fehl, sind alle Entitäten `unavailable` statt mit altem Wert.

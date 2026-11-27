@@ -9,7 +9,7 @@ Drei Fragen, jede als normale Home-Assistant-Entität:
 
 | Frage | Antwort |
 |---|---|
-| **Wo ist wer?** | pro Person: *Raum* · `home` · `arriving` · `leaving` · `away` (oder unbekannt) |
+| **Wo ist wer?** | pro Person: *Raum* · `home` · `arriving` · `leaving` · `away` (oder unbekannt) – mit **Wahrscheinlichkeit in %** |
 | **Wer ist sonst noch da?** | Gäste im Haus (Anzahl, mit Namen, wenn bekannt) · Fremde draussen |
 | **Ist jemand daheim?** | Haus belegt / leer / unbekannt · pro Bereich belegt mit den Personen darin |
 
@@ -24,7 +24,7 @@ unscharf. Wer Alarmo anbinden will, nutzt eine Automation mit Bestätigung (sieh
 | Entitäten per `POST /api/states` – bleiben nach Absturz stehen | Entitäten gehören der Integration; schlägt eine Auswertung fehl oder wird entladen, sind **alle `unavailable`** | kein veralteter Wert, den niemand mehr prüft |
 | Eigener WebSocket-Client, eigene Ereignis-Datenbank | Event-Bus, Registries und Recorder von HA | weniger eigener Code an heiklen Stellen |
 | Eigene Personenliste | **HA-Personen** (die ihre Tracker schon kennen) + Extras pro Person | nichts doppelt pflegen |
-| Muster-Engine mit verschachteltem UND/ODER/NICHT, Kalenderwörter, Grundriss | feste, nachvollziehbare Reihenfolge der Belege + 3 Lern-Muster | testbar, erklärbar; ~1'900 statt ~8'300 Zeilen |
+| Muster-Engine mit verschachteltem UND/ODER/NICHT, Kalenderwörter, Grundriss | feste, nachvollziehbare Reihenfolge der Belege, Prozente nach Bayes, 4 Lern-Muster | testbar, erklärbar; ~2'300 statt ~8'300 Zeilen |
 | Ziel: Signal an die Alarmanlage nach 30 Tagen Freigabe | Ziel: Präsenz für Komfort-Automationen | der riskante Teil fällt weg |
 
 Was bleibt: lokal, keine Cloud, keine Fremdbibliotheken, jeder Wert mit **Gründen** (`reasons`) und **Quellen**
@@ -35,7 +35,8 @@ Was bleibt: lokal, keine Cloud, keine Fremdbibliotheken, jeder Wert mit **Gründ
 ```
  HA-Zustände ──▶ discovery.py ──▶ core/ (reines Python, ohne HA) ──▶ Entitäten
  Registries      Signale + Setup     persons · areas · patterns        sensor · binary_sensor · switch
- Frigate-MQTT ──▶ core/frigate.py      learning (Auto-Muster)
+ Frigate-MQTT ──▶ core/frigate.py      probability (Prozente)
+                                      learning (Auto-Muster)
 ```
 
 - **`core/`** kennt Home Assistant nicht. Ein Aufruf `Engine.evaluate(signale, jetzt)` liefert das ganze Ergebnis.
@@ -57,8 +58,9 @@ Was bleibt: lokal, keine Cloud, keine Fremdbibliotheken, jeder Wert mit **Gründ
 | Präsenz | `binary_sensor`, `occupancy`/`presence` (mmWave) | Bereich belegt, **Gästezählung** |
 | Tür | `binary_sensor`, `door`/`garage_door`/`opening` | Eintritt bestätigt, *leaving* |
 | Schloss | `lock` mit `changed_by` | Eintritt einer bestimmten Person |
-| Kamera | Frigate `sensor.*_person_count`, `binary_sensor.*_person_occupancy` | Personen pro Bereich |
-| Gesicht | Frigate-MQTT `frigate/events` → `sub_label` | Person im Raum / draussen |
+| Kamera | Frigate `sensor.*_person_count`, `binary_sensor.*_person_occupancy` (Kamera oder Zone) | Personen pro Bereich |
+| Gesicht | Frigate-MQTT → erkanntes Gesicht mit Score | Person im Raum / draussen |
+| Kennzeichen | Frigate-MQTT → erkanntes Kennzeichen am Auto | eigenes Auto in der Einfahrt → *arriving* |
 | Gäste-WLAN | konfigurierte Zähler-Sensoren | Gästezahl |
 
 Eigene Entitäten werden nie zurückgelesen.
@@ -67,19 +69,86 @@ Eigene Entitäten werden nie zurückgelesen.
 
 Der erste passende Beleg gewinnt:
 
-1. **Raum** – Gesicht auf einer Innenkamera (≤ 2 min) oder Bermuda-Raumsensor → *dieser Bereich*.
+1. **Raum** – Gesicht auf einer Innenkamera (≤ 2 min; eine Frigate-Zone, die wie ein Bereich heisst, geht vor) oder
+   Bermuda-Raumsensor → *dieser Bereich*.
 2. **Geht** – war drinnen, danach ging eine Eingangstür auf, seither nichts mehr im Raum, GPS schon weg, aber WLAN /
    Bluetooth hängen noch nach → `leaving` (höchstens 10 min, mit nachhängendem WLAN bis 30 min).
 3. **Drinnen** – WLAN oder Bluetooth daheim, oder mit eigenem Code aufgeschlossen → `home`.
 4. **Nur GPS daheim** – kam von *weg*: `arriving`, bis eine Eingangstür aufgeht (oder WLAN/Raum es bestätigt) oder
    10 min vergangen sind; sonst `home` (niedrige Sicherheit).
-5. **Annäherung** – GPS < 1 km und mindestens 50 m näher als beim letzten Fix, oder Gesicht auf einer Aussenkamera →
-   `arriving`. Hält, solange die Person nicht wieder wegfährt.
-6. Sonst `away` (mit GPS-Zone als Attribut, z. B. «Arbeit») – oder **unbekannt**, wenn es keine Quelle gibt.
+5. **Eingetreten** – war `arriving` (Gesicht draussen, eigenes Auto, GPS) und danach ging eine Eingangstür auf →
+   `home`. Das hält 10 min auch ohne weitere Quelle; ein GPS-Fix, der *älter* ist als der Eintritt, hebt es nicht auf.
+6. **Annäherung** – GPS < 1 km und mindestens 50 m näher als beim letzten Fix, Gesicht auf einer Aussenkamera oder
+   eigenes Kennzeichen erkannt → `arriving`. Hält, solange die Person nicht wieder wegfährt.
+7. **Erinnert** – eine Person *ohne Tracker* (Kind ohne Handy), die zuletzt durch einen Fakt daheim war (Gesicht,
+   Eintritt, eigener Code), bleibt bis zu 2 h `home`; die Wahrscheinlichkeit sinkt dabei gegen 50 %.
+8. Sonst `away` (mit GPS-Zone als Attribut, z. B. «Arbeit») – oder **unbekannt**, wenn es keine Quelle gibt.
 
-Jede Person bekommt `confidence` (high/medium/low), `sources`, `reasons`, `since`, `last_area`, `distance_m`.
+Jede Person bekommt `probability`, `home_probability` (siehe §6), `confidence` (high ≥ 90 %, medium ≥ 70 %, sonst
+low), `sources`, `evidence` (jede Quelle mit ihrem Gewicht), `reasons`, `since`, `last_area`, `distance_m` – und
+einen eigenen Sensor `sensor.advanced_presence_<person>_at_home_probability` in %.
 
-## 6 · Muster
+## 6 · Wahrscheinlichkeit in %
+
+Die Wahrscheinlichkeit wird **getrennt von der Entscheidung** gerechnet – so widerspricht sie ihr sichtbar, wenn die
+Quellen sich uneinig sind (Beispiel: WLAN sagt daheim, GPS sagt 3 km weg → `home`, aber nur ~60 %).
+
+**Verfahren:** Jede Quelle hat ein *Likelihood-Verhältnis* (LR): wie viel wahrscheinlicher ihre aktuelle Meldung ist,
+wenn die Person daheim ist, als wenn sie weg ist. Start bei 50 % (Odds 1), alle LR werden multipliziert, das Ergebnis
+wird auf 1–99 % begrenzt – nie «sicher».
+
+| Quelle | meldet daheim | meldet weg |
+|---|---|---|
+| WLAN (router) | × 20 | × 0.25 – Handys verlieren das WLAN im Schlaf |
+| Bluetooth | × 10 | × 0.5 |
+| GPS | × 8, ungenau (> 100 m) × 3 | × 0.07, weiter als 5 km × 0.02 |
+| Raumsensor (Bermuda) | × 25 | × 0.6 |
+| Gesicht auf Innenkamera | × (1 + 60 · Score) | – |
+| eigener Code am Schloss | × 15 | – |
+| Gesicht / eigenes Auto draussen | × 2 (auf dem Grundstück, noch nicht drin) | – |
+| Eintritt nach Ankunft | × 15, danach × 4 während 10 min | – |
+
+**Pro Zustand:**
+- `home_probability` = Wahrscheinlichkeit «daheim» (Haus oder Grundstück) aus allen Quellen.
+- `probability` = Wahrscheinlichkeit, dass **der angezeigte Zustand** stimmt:
+  Raum = daheim × Raum-Sicherheit (Gesicht 0.95 × Score, Bermuda 0.8) · `home` = daheim · `away` = 1 − daheim ·
+  `arriving` = 75 % bei GPS daheim / Score des Gesichts bzw. Kennzeichens / 60–90 % je nach Entfernung ·
+  `leaving` = 70 % · unbekannt = keine Zahl.
+
+**Gelernt, nicht nur geschätzt:** Die Tabelle ist der Start. Jede Quelle bekommt mit der Zeit ihr **eigenes**
+Verhältnis (§9, «Zuverlässigkeit»): ein iPhone, das nachts ständig das WLAN verliert, zählt mit «weg» bald fast
+nichts mehr; ein zuverlässiger Bluetooth-Tracker zählt mehr. So werden die Prozente pro Haushalt ehrlich.
+
+## 7 · Frigate
+
+Frigate ist die stärkste Quelle für *wer* und *wie viele* – und die einzige für Menschen ohne Handy.
+
+**Zwei Wege, beide optional:**
+1. **Entitäten der Frigate-Integration** (ohne Einrichtung): `sensor.<kamera|zone>_person_count` und
+   `binary_sensor.<kamera|zone>_person_occupancy` → Personen pro Bereich. Der Bereich kommt vom Gerät der Kamera;
+   hat ein Zonen-Zähler keinen Bereich, wird der Zonenname einem Bereich zugeordnet («garten_person_count» → Garten).
+2. **MQTT** (wenn die MQTT-Integration läuft): `frigate/events` (Objekte mit Kamera, Zonen, `sub_label`,
+   `recognized_license_plate`) und `frigate/tracked_object_update` (Frigate 0.16+: Gesichts- und Kennzeichen-Ergebnisse
+   mit Score, sobald sie da sind). Präfix einstellbar.
+
+**Was daraus wird:**
+
+| Frigate liefert | wird zu |
+|---|---|
+| Gesicht einer Person auf Innenkamera | Raum der Person, Wahrscheinlichkeit aus dem Score; Fakt für das Lernen |
+| Gesicht einer Person draussen | `arriving` (noch nicht drin); mit Eingangstür danach → `home` |
+| eigenes Kennzeichen (oder Name eines bekannten Kennzeichens) | `arriving`; mit Eingangstür → `home` |
+| Gesicht, das Frigate kennt, aber keiner Person hier gehört (Gotti, Nachbarin) | Gast **mit Namen** (`faces`) |
+| Personen auf Innenkameras | Gäste = gesehene Personen − Haushalt, der drinnen sein könnte |
+| Person draussen ohne bekanntes Gesicht (nach 10 s) | **Fremde** – mit Kameras, Zonen, Dauer (`longest_s`) |
+| Zone, die wie ein Bereich heisst | geht vor dem Bereich der Kamera (eine Kamera sieht Küche *und* Essplatz) |
+| Zone in «Aussen-Zonen» | aussen, auch auf einer Innenkamera (Fenster zur Strasse) |
+
+**Grenzen, bewusst:** Ein erkanntes Gesicht öffnet nichts und schaltet nichts unscharf – es ist ein starker *Hinweis*
+(× 1 + 60 · Score), kein Schlüssel (Foto vor die Kamera, Geschwister). Gesichter und Bilder bleiben in Frigate; die
+Integration sieht nur Name, Score, Kamera und Zonen, und nur im Arbeitsspeicher.
+
+## 8 · Muster
 
 Alle Zahlen sind **Untergrenzen** («mindestens N»), nie eine Schätzung nach oben. Jedes Muster nennt seine Gründe.
 
@@ -107,7 +176,7 @@ im Haushalt `away` sind (niemand unbekannt) und drinnen nichts ist. Sonst *unbek
 Pro HA-Bereich: belegt durch Bewegung (5 min Nachlauf), Präsenz, Kamera oder eine geortete Person. Attribute: wer
 dort ist, wie viele die Kamera sieht, welche Sensoren.
 
-## 7 · Auto-Muster (Lernen)
+## 9 · Auto-Muster (Lernen)
 
 Gelernt wird nur aus Fakten – nie aus den eigenen Schlüssen – und nur als **Vorschlag**
 (`sensor.…_suggestions`, übernehmen/ablehnen per Dienst `advanced_presence.accept_suggestion` / `dismiss_suggestion`):
@@ -117,10 +186,12 @@ Gelernt wird nur aus Fakten – nie aus den eigenen Schlüssen – und nur als *
 | **Lauter Sensor** | Bewegung/Präsenz löst ≥ 3× aus, während das Haus seit ≥ 30 min nachweislich leer ist (alle weg, kein Besuch, keine Tür) | «Katze / Saugroboter / Durchzug – ignorieren?» Ignoriert zählt der Sensor nicht mehr für Haus und Gäste, der Bereich zeigt ihn weiter. |
 | **Gerät gehört zu …** | ein niemandem zugeordneter WLAN-/Bluetooth-Tracker kommt und geht ≥ 5× zusammen mit einer Person (≥ 80 % innerhalb 5 min) | «gehört zu Anna?» → wird Tracker der Person |
 | **Stationäres Gerät** | Tracker ist seit ≥ 14 Tagen ununterbrochen daheim | «kein Mensch (TV, Lautsprecher) – ignorieren?» |
+| **Zuverlässigkeit** | sobald ein *Fakt* zeigt, wo eine Person ist (Gesicht drinnen, eigener Code, Eintritt – oder GPS > 2 km weg), wird jede *andere* Quelle der Person geprüft: hat sie dasselbe gemeldet? (höchstens 1× pro 5 min und Quelle) | kein Vorschlag – ab 10 Fakten auf jeder Seite ersetzt das gelernte Verhältnis den Startwert der Prozent-Rechnung |
 
-Gespeichert wird wenig: Zähler und die letzten 30 Wechsel pro Gerät/Person (`.storage/advanced_presence.*`).
+Gespeichert wird wenig: Zähler, vier Zahlen pro Quelle und die letzten 30 Wechsel pro Gerät/Person
+(`.storage/advanced_presence.*`).
 
-## 8 · Robustheit und Datenschutz
+## 10 · Robustheit und Datenschutz
 
 - **Kein stehengebliebener Wert:** Auswertung fehlgeschlagen oder Integration entladen → alle Entitäten `unavailable`
   (Test: `test_entities_unavailable_when_evaluation_fails`).
@@ -129,7 +200,7 @@ Gespeichert wird wenig: Zähler und die letzten 30 Wechsel pro Gerät/Person (`.
 - **Gesichter** bleiben in Frigate; die Integration sieht nur den Namen und die Kamera.
 - Keine Cloud, keine Telemetrie, keine Abhängigkeiten ausser Home Assistant.
 
-## 9 · Weitere Vorschläge (Roadmap)
+## 11 · Weitere Vorschläge (Roadmap)
 
 **0.2 – besser bedienbar**
 - **Repairs statt Diagnose-Sensor:** jeder Vorschlag als HA-Reparatur mit «Übernehmen / Ablehnen»-Knopf.
@@ -145,7 +216,13 @@ Gespeichert wird wenig: Zähler und die letzten 30 Wechsel pro Gerät/Person (`.
   Sprünge verwerfen.
 - **Ankunfts-Abläufe lernen** (Garagentor → Garderobe → WLAN) → `arriving` früher und auch für Personen ohne Handy.
 - **Fremde in Stufen:** Strasse (vorbeigehen) · Grundstück · an der Tür > 30 s (verweilen), nachts strenger.
-- **Zähllinie an der Haustür** mit Frigate-Zonen (*betreten* → *drinnen*) für eine genauere Gästezahl.
+- **Zähllinie an der Haustür** mit Frigate-Zonen (Reihenfolge *Weg → Haustür* = rein, umgekehrt = raus) für eine
+  genaue Zahl, wie viele Menschen im Haus sind.
+- **Frigate-Kamera offline** erkennen (Kamera-FPS 0 / nicht verfügbar) und die Prozente der betroffenen Bereiche
+  senken statt «niemand da» zu melden.
+- **Kennzeichen von Besuch** (Grosseltern) → «Oma kommt» schon in der Einfahrt.
+- **Kalibrierung sichtbar machen:** pro Prozent-Stufe zählen, wie oft der Zustand danach durch einen Fakt bestätigt
+  wurde («von allen 80 %-Aussagen stimmten 83 %»).
 
 **Ideen mit Family Quest**
 - **Anmeldung am Family-Quest-Tablet** als Quelle: «Mia hat sich im Wohnzimmer angemeldet» → Mia daheim, im Raum.
@@ -158,10 +235,10 @@ Gespeichert wird wenig: Zähler und die letzten 30 Wechsel pro Gerät/Person (`.
 Eigene Oberfläche mit Tabs, Grundriss-Editor, verschachtelte Ablauf-Logik, Kalenderwort-Lernen, Freigabe-Prozess
 für ein Alarm-Signal. Kommt etwas davon zurück, dann nur, wenn echte Daten zeigen, dass es die Antworten verbessert.
 
-## 10 · Hardware – was es braucht
+## 12 · Hardware – was es braucht
 
 | Stufe | Was | Ergebnis |
 |---|---|---|
 | **Minimum** | Companion App (GPS) pro Person, WLAN-Tracker (UniFi), Tür- und Bewegungssensoren | daheim / kommt / geht / weg, Haus belegt |
 | **Gut** | + mmWave-Präsenzmelder in den Haupträumen | Gästezählung über Räume, verlässliche Belegung |
-| **Sehr gut** | + Bluetooth-Proxys (Shelly Gen2+/ESP32) mit Bermuda, Frigate mit Gesichtserkennung | Raum pro Person, Gäste per Kamera, Fremde draussen |
+| **Sehr gut** | + Bluetooth-Proxys (Shelly Gen2+/ESP32) mit Bermuda, Frigate mit Gesichts- und Kennzeichenerkennung | Raum pro Person, Kinder ohne Handy, Gäste mit Namen, Fremde draussen, eigenes Auto in der Einfahrt |

@@ -67,7 +67,8 @@
           "trackers": "Zusätzliche Tracker",
           "rooms": "Raumsensoren",
           "faces": "Gesichter in Frigate",
-          "lock_users": "Schloss-Benutzer (changed_by)"
+          "lock_users": "Schloss-Benutzer (changed_by)",
+          "plates": "Kennzeichen (oder Namen bekannter Kennzeichen in Frigate)"
         }
       }
     }
@@ -112,6 +113,9 @@
       },
       "suggestions": {
         "name": "Vorschläge"
+      },
+      "home_probability": {
+        "name": "{person} Wahrscheinlichkeit daheim"
       }
     },
     "switch": {

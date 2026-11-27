@@ -30,7 +30,7 @@ class Engine:
         doors = self.entrances(signals)
         res = Result(at=now)
         for p in setup.persons:
-            res.persons[p.id] = self.locator.locate(p, signals, doors, tracked, setup, now)
+            res.persons[p.id] = self.locator.locate(p, signals, doors, tracked, setup, now, self.learner.likelihood)
         res.areas = evaluate_areas(setup, signals, res.persons, tracked, now)
         res.guests = guests(setup, signals, res.persons, res.areas, tracked, guest_mode, now)
         res.strangers = strangers(setup, signals, res.persons, tracked, self._strangers, now)

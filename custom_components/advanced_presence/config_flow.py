@@ -130,6 +130,7 @@ class PresenceOptionsFlow(OptionsFlow):
                     vol.Optional("rooms", default=d.get("rooms", [])): _SENSORS,
                     vol.Optional("faces", default=d.get("faces", [])): _TEXTS,
                     vol.Optional("lock_users", default=d.get("lock_users", [])): _TEXTS,
+                    vol.Optional("plates", default=d.get("plates", [])): _TEXTS,
                 }
             ),
         )

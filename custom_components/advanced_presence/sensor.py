@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import EntityCategory
+from homeassistant.const import PERCENTAGE, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -26,6 +26,7 @@ async def async_setup_entry(
 ) -> None:
     c = entry.runtime_data
     entities: list[SensorEntity] = [PersonSensor(c, p.id, p.name) for p in c.engine.setup.persons]
+    entities += [PersonProbabilitySensor(c, p.id, p.name) for p in c.engine.setup.persons]
     entities += [GuestsSensor(c), StrangersSensor(c), HouseholdHomeSensor(c), HouseSensor(c), SuggestionsSensor(c)]
     async_add_entities(entities)
 
@@ -70,6 +71,8 @@ class PersonSensor(PresenceEntity, SensorEntity):
             "status": "room" if p.area else p.state,
             "area_id": p.area,
             "zone": p.zone,
+            "probability": p.probability,
+            "home_probability": p.home_probability,
             "confidence": p.confidence,
             "household": p.household,
             "since": iso(p.since),
@@ -77,7 +80,27 @@ class PersonSensor(PresenceEntity, SensorEntity):
             "distance_m": p.distance_m,
             "sources": p.sources,
             "reasons": p.reasons,
+            "evidence": p.evidence,
         }
+
+
+class PersonProbabilitySensor(PresenceEntity, SensorEntity):
+    """How likely the person is at home (house or property), in % – handy for graphs and thresholds."""
+
+    _attr_translation_key = "home_probability"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:home-percent"
+
+    def __init__(self, coordinator: PresenceCoordinator, pid: str, name: str) -> None:
+        super().__init__(coordinator, f"home_probability_{pid}")
+        self._pid = pid
+        self._attr_translation_placeholders = {"person": name}
+
+    @property
+    def native_value(self) -> int | None:
+        p = self.coordinator.data.persons.get(self._pid) if self.coordinator.data else None
+        return p.home_probability if p else None
 
 
 class GuestsSensor(PresenceEntity, SensorEntity):
@@ -96,7 +119,12 @@ class GuestsSensor(PresenceEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         g = self.coordinator.data.guests
         names = {p.id: p.name for p in self.coordinator.engine.setup.persons}
-        return {"visitors": [names.get(v, v) for v in g.visitors], "estimates": g.estimates, "reasons": g.reasons}
+        return {
+            "visitors": [names.get(v, v) for v in g.visitors],
+            "faces": g.faces,
+            "estimates": g.estimates,
+            "reasons": g.reasons,
+        }
 
 
 class StrangersSensor(PresenceEntity, SensorEntity):
@@ -114,7 +142,13 @@ class StrangersSensor(PresenceEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         s = self.coordinator.data.strangers
-        return {"cameras": s.cameras, "since": iso(s.since), "reasons": s.reasons}
+        return {
+            "cameras": s.cameras,
+            "zones": s.zones,
+            "since": iso(s.since),
+            "longest_s": s.longest_s,
+            "reasons": s.reasons,
+        }
 
 
 class HouseholdHomeSensor(PresenceEntity, SensorEntity):

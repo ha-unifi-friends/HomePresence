@@ -50,6 +50,10 @@ async def test_entities_and_live_update(hass: HomeAssistant) -> None:
     anna = next(e.entity_id for e in ent.entities.values() if e.unique_id.endswith("_person_anna"))
     guests = next(e.entity_id for e in ent.entities.values() if e.unique_id.endswith("_guests"))
     assert hass.states.get(anna).state == "home"
+    assert hass.states.get(anna).attributes["probability"] == 95  # Wi-Fi alone: odds 1 × 20
+    prob = next(e.entity_id for e in ent.entities.values() if e.unique_id.endswith("_home_probability_anna"))
+    assert hass.states.get(prob).state == "95"
+    assert hass.states.get(prob).attributes["unit_of_measurement"] == "%"
     assert hass.states.get(guests).state == "0"
 
     hass.states.async_set("device_tracker.oma_wifi", "home", {"source_type": "router"})
