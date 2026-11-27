@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.0-beta.4
+- Domain is now homepresence (two other repositories already use home_presence). Remove HomePresence and set it up again; entity ids stay sensor.homepresence_…
+
 ## 0.3.0-beta.3
 - Repairs: a chosen entity that no longer exists shows up under Settings → System → Repairs and is removed with one click.
 - Diagnostics download without names, faces, licence plates, lock users or positions.
