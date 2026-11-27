@@ -6,7 +6,7 @@
 
 [🇬🇧 English](#english) · [🇩🇪 Deutsch](#deutsch) · [Concept (DE)](docs/CONCEPT.md)
 
-> ⚠️ **Early version (0.2).** For comfort automations (lights, heating, greetings, notifications). It does **not**
+> 🧪 **Beta (0.2.0-beta.1).** In HACS switch on *Show beta versions* for Advanced Presence to get it. For comfort automations (lights, heating, greetings, notifications). It does **not**
 > arm or disarm an alarm system.
 
 ---
@@ -58,7 +58,9 @@ empty (pets, robots), which unassigned Wi-Fi/Bluetooth device belongs to whom, a
 
 ### Installation
 1. HACS → ⋮ → *Custom repositories* → `https://github.com/ha-unifi-friends/AdvancedPresenceSensor`, type *Integration*.
-2. Install **Advanced Presence**, restart Home Assistant.
+2. Open **Advanced Presence** in HACS → ⋮ → *Redownload* → switch on **Show beta versions** → choose the newest
+   `-beta` version → *Download*, then restart Home Assistant. (Betas are GitHub pre-releases; without the switch HACS
+   offers stable releases only.)
 3. *Settings → Devices & services → Add integration → Advanced Presence*: choose the household, regular visitors,
    outside areas and (optionally) entrance doors and guest Wi-Fi counters. Everything else is found from the areas.
 4. Optional per person (*Configure → Sources of a person*): extra trackers, room sensors, Frigate face names, lock users.
@@ -84,6 +86,11 @@ Installation wie oben (HACS → Benutzerdefinierte Repositories). Das Konzept mi
 [docs/CONCEPT.md](docs/CONCEPT.md).
 
 ---
+
+## Releases
+
+Betas and stable versions are published with `python3 tools/release.py <version> "note" …` – `0.3.0-beta.1` becomes
+a pre-release (beta channel in HACS), `0.3.0` a stable release. See the script for details.
 
 ## Development
 

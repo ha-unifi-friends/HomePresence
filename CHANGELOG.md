@@ -1,13 +1,14 @@
 # Changelog
 
-## 0.2.0
-- Probability in % per person (`probability`, `home_probability`, `evidence`) and a `…_at_home_probability`
-  sensor; likelihood ratio per source, learned from facts over time.
-- Frigate: `tracked_object_update` (faces and licence plates with score), cars with own plate → arriving, zones named
-  like areas, zone counters without area, faces known to Frigate as named guests, loitering time of strangers.
-- Entry after arriving keeps "home" for 10 minutes; children seen by face stay home with a fading probability.
-
-## 0.1.0
-- First version: location per person (area · home · arriving · leaving · away), guests, strangers, house and area
-  occupancy, guest mode, learned suggestions (noisy sensors, device belongs to person, stationary devices).
-- Entities become `unavailable` when an evaluation fails or the integration is unloaded.
+## 0.2.0-beta.1
+- First beta.
+- Location per person: area, home, arriving, leaving or away – with a probability in % (`probability`,
+  `home_probability`, `evidence`) and a `…_at_home_probability` sensor; the weight of each tracker is learned from
+  facts over time.
+- Patterns: guests in the house (named visitors, rooms nobody of the household is in, inside cameras, guest Wi-Fi,
+  activity while away, guest mode), strangers outside, house and area occupancy.
+- Frigate: person counts per camera and zone; with MQTT faces and licence plates with score
+  (`events` and `tracked_object_update`), own car or face outside → arriving, zones named like areas, faces known to
+  Frigate as named guests, loitering time of strangers.
+- Auto patterns as suggestions: noisy sensors, device belongs to a person, stationary devices.
+- Entities become `unavailable` when an evaluation fails or the integration is unloaded – no stale values.

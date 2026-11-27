@@ -1,8 +1,14 @@
 {
   "domain": "advanced_presence",
   "name": "Advanced Presence",
-  "after_dependencies": ["mqtt", "person", "zone"],
-  "codeowners": ["@ha-unifi-friends"],
+  "after_dependencies": [
+    "mqtt",
+    "person",
+    "zone"
+  ],
+  "codeowners": [
+    "@ha-unifi-friends"
+  ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/ha-unifi-friends/AdvancedPresenceSensor",
@@ -11,5 +17,5 @@
   "issue_tracker": "https://github.com/ha-unifi-friends/AdvancedPresenceSensor/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.2.0"
+  "version": "0.2.0-beta.1"
 }
