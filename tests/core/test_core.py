@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from custom_components.home_presence.core import Engine, Kind, Person, Setup, Signal, classify
-from custom_components.home_presence.core.frigate import FrigateTracker
-from custom_components.home_presence.core.learning import NOISY_HITS, RELIABILITY_EVERY, RELIABILITY_MIN
-from custom_components.home_presence.core.model import ARRIVING, AWAY, HOME, LEAVING, UNKNOWN
+from custom_components.homepresence.core import Engine, Kind, Person, Setup, Signal, classify
+from custom_components.homepresence.core.frigate import FrigateTracker
+from custom_components.homepresence.core.learning import NOISY_HITS, RELIABILITY_EVERY, RELIABILITY_MIN
+from custom_components.homepresence.core.model import ARRIVING, AWAY, HOME, LEAVING, UNKNOWN
 
 HOME_LL = (47.5, 9.0)
 AREAS = {"wohnzimmer": "Wohnzimmer", "kueche": "Küche", "eingang": "Eingang", "garten": "Garten"}

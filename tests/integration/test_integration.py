@@ -13,7 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.home_presence.const import CONF_PERSONS, CONF_VISITORS, DOMAIN
+from custom_components.homepresence.const import CONF_PERSONS, CONF_VISITORS, DOMAIN
 
 OPTIONS = {CONF_PERSONS: ["person.anna"], CONF_VISITORS: ["person.oma"]}
 
@@ -117,8 +117,8 @@ async def test_accept_noisy_suggestion_ignores_sensor(hass: HomeAssistant) -> No
 async def test_repair_issue_for_missing_entrance_and_fix(hass: HomeAssistant) -> None:
     from homeassistant.helpers import issue_registry as ir
 
-    from custom_components.home_presence.const import CONF_ENTRANCES
-    from custom_components.home_presence.repairs import MissingSourcesFlow, issue_id
+    from custom_components.homepresence.const import CONF_ENTRANCES
+    from custom_components.homepresence.repairs import MissingSourcesFlow, issue_id
 
     entry = await _setup(hass, {**OPTIONS, CONF_ENTRANCES: ["binary_sensor.weg"]})
     hass.bus.async_fire("homeassistant_started")  # the check waits for Home Assistant to be up
@@ -140,7 +140,7 @@ async def test_repair_issue_for_missing_entrance_and_fix(hass: HomeAssistant) ->
 async def test_repair_issue_when_household_is_gone(hass: HomeAssistant) -> None:
     from homeassistant.helpers import issue_registry as ir
 
-    from custom_components.home_presence.repairs import issue_id
+    from custom_components.homepresence.repairs import issue_id
 
     entry = await _setup(hass, {CONF_PERSONS: ["person.gibts_nicht"]})
     hass.bus.async_fire("homeassistant_started")
@@ -153,7 +153,7 @@ async def test_repair_issue_when_household_is_gone(hass: HomeAssistant) -> None:
 async def test_diagnostics_hide_names(hass: HomeAssistant) -> None:
     import json
 
-    from custom_components.home_presence.diagnostics import async_get_config_entry_diagnostics
+    from custom_components.homepresence.diagnostics import async_get_config_entry_diagnostics
 
     entry = await _setup(hass)
     diag = await async_get_config_entry_diagnostics(hass, entry)

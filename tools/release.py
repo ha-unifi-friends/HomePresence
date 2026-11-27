@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MANIFEST = ROOT / "custom_components" / "home_presence" / "manifest.json"
+MANIFEST = ROOT / "custom_components" / "homepresence" / "manifest.json"
 CHANGELOG = ROOT / "CHANGELOG.md"
 VERSION = re.compile(r"^\d+\.\d+\.\d+(-(beta|rc)\.\d+)?$")
 

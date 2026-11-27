@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Final
 
-DOMAIN: Final = "home_presence"
+DOMAIN: Final = "homepresence"
 NAME: Final = "HomePresence"
 
 CONF_PERSONS: Final = "persons"  # household (person entities)

@@ -5,7 +5,7 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: ["custom_components/home_presence/manifest.json"]
+    paths: ["custom_components/homepresence/manifest.json"]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -22,7 +22,7 @@ jobs:
       - name: Version, notes and whether it is new
         id: v
         run: |
-          version=$(python3 -c "import json;print(json.load(open('custom_components/home_presence/manifest.json'))['version'])")
+          version=$(python3 -c "import json;print(json.load(open('custom_components/homepresence/manifest.json'))['version'])")
           if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
             echo "tag ${GITHUB_REF_NAME} != manifest $version"; exit 1
           fi

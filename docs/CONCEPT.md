@@ -31,6 +31,9 @@ unscharf. Wer Alarmo anbinden will, nutzt eine Automation mit Bestätigung (sieh
 Integration hält *einen Raum* belegt, solange jemand still sitzt (Bewegung + Controls wie Tür zu, TV läuft). Sie kennt
 keine Personen. Ihr Sensor (`occupancy`) wird hier automatisch als stetige Präsenz genutzt – die beiden ergänzen sich.
 
+**Name:** HomePresence, Domain `homepresence`. Die Domain `home_presence` benutzen schon zwei andere
+Repos (UniFi/Omada- und nmap-Präsenz) – darum ohne Unterstrich, damit beide nebeneinander installiert werden können.
+
 Was bleibt: lokal, keine Cloud, keine Fremdbibliotheken, jeder Wert mit **Gründen** (`reasons`) und **Quellen**
 (`sources`), Kinder ohne Handy sind nie «weg», sondern «unbekannt», Lernen nur aus Fakten und nur als Vorschlag.
 
@@ -184,7 +187,7 @@ dort ist, wie viele die Kamera sieht, welche Sensoren.
 ## 9 · Auto-Muster (Lernen)
 
 Gelernt wird nur aus Fakten – nie aus den eigenen Schlüssen – und nur als **Vorschlag**
-(`sensor.…_suggestions`, übernehmen/ablehnen per Dienst `home_presence.accept_suggestion` / `dismiss_suggestion`):
+(`sensor.…_suggestions`, übernehmen/ablehnen per Dienst `homepresence.accept_suggestion` / `dismiss_suggestion`):
 
 | Muster | Wann | Vorschlag |
 |---|---|---|
@@ -194,7 +197,7 @@ Gelernt wird nur aus Fakten – nie aus den eigenen Schlüssen – und nur als *
 | **Zuverlässigkeit** | sobald ein *Fakt* zeigt, wo eine Person ist (Gesicht drinnen, eigener Code, Eintritt – oder GPS > 2 km weg), wird jede *andere* Quelle der Person geprüft: hat sie dasselbe gemeldet? (höchstens 1× pro 5 min und Quelle) | kein Vorschlag – ab 10 Fakten auf jeder Seite ersetzt das gelernte Verhältnis den Startwert der Prozent-Rechnung |
 
 Gespeichert wird wenig: Zähler, vier Zahlen pro Quelle und die letzten 30 Wechsel pro Gerät/Person
-(`.storage/home_presence.*`).
+(`.storage/homepresence.*`).
 
 ## 10 · Robustheit und Datenschutz
 

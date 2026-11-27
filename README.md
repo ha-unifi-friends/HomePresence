@@ -56,7 +56,7 @@ are just arriving. Details: [docs/CONCEPT.md](docs/CONCEPT.md).
 ### Auto patterns
 It learns – from facts only, as suggestions you accept or dismiss – which motion sensors fire while the house is
 empty (pets, robots), which unassigned Wi-Fi/Bluetooth device belongs to whom, and which devices never leave
-(TV, speaker). Services: `home_presence.accept_suggestion`, `home_presence.dismiss_suggestion`.
+(TV, speaker). Services: `homepresence.accept_suggestion`, `homepresence.dismiss_suggestion`.
 
 ### Installation
 1. **Marketplace** (Home Assistant 2026.11+): *Settings → Marketplace → ⋮ → Add from a GitHub link* →
@@ -113,6 +113,6 @@ pytest            # core scenarios + integration tests in a test Home Assistant
 ruff check . && ruff format --check .
 ```
 
-The logic lives in `custom_components/home_presence/core/` and does not import Home Assistant.
+The logic lives in `custom_components/homepresence/core/` and does not import Home Assistant.
 
 MIT License

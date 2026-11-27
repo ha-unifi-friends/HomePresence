@@ -1,5 +1,5 @@
 {
-  "domain": "home_presence",
+  "domain": "homepresence",
   "name": "HomePresence",
   "after_dependencies": [
     "mqtt",
