@@ -101,7 +101,8 @@ Raum-Sensoren nimmt HomePresence automatisch als stetige Präsenz. Das Konzept m
 
 ## Releases
 
-Betas and stable versions are published with `python3 tools/release.py <version> "note" …` – `0.3.0-beta.1` becomes
+Betas and stable versions are published with `python3 tools/release.py <version> "note" …` (a new version in the
+manifest on main is enough – the workflow sets the tag) – `0.3.0-beta.1` becomes
 a pre-release (beta channel in HACS), `0.3.0` a stable release. See the script for details.
 
 ## Development

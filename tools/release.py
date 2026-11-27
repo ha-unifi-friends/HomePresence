@@ -6,9 +6,9 @@ to the stable version in its own folder. Instead every version is a git tag with
     python3 tools/release.py 0.2.0-beta.2 "What is new" ["more" …]   → pre-release (beta)
     python3 tools/release.py 0.2.0 "What is new" ["more" …]          → stable release
 
-The script writes the version into manifest.json, puts the notes on top of CHANGELOG.md, commits on main, tags
-`v<version>` and pushes both. The workflow .github/workflows/release.yaml then creates the GitHub release – marked as
-pre-release when the version contains a "-" (beta, rc …).
+The script writes the version into manifest.json, puts the notes on top of CHANGELOG.md, commits on main and pushes.
+The workflow .github/workflows/release.yaml sees the new version, sets the tag `v<version>` and creates the GitHub
+release – marked as pre-release when the version contains a "-" (beta, rc …). No tag has to be pushed.
 
 In HACS a beta is offered only with *Show beta versions* switched on for HomePresence (⋮ → Redownload /
 Settings). Stable users stay on the last stable release.
@@ -62,13 +62,11 @@ def main(argv: list[str]) -> None:
     kind = "beta" if "-" in version else "stable"
     git("add", str(MANIFEST), str(CHANGELOG))
     git("commit", "-m", f"HomePresence {version} ({kind})")
-    git("tag", "-a", f"v{version}", "-m", f"HomePresence {version}")
     if push:
-        git("push", "origin", "main")
-        git("push", "origin", f"v{version}")
-        print(f"pushed main and v{version} – the release workflow creates the GitHub {kind} release")
+        git("-c", "push.negotiate=true", "push", "origin", "main")
+        print(f"pushed main – the release workflow tags v{version} and creates the GitHub {kind} release")
     else:
-        print(f"prepared v{version} – push with: git push origin main v{version}")
+        print("prepared – push with: git push origin main")
 
 
 if __name__ == "__main__":

@@ -1,8 +1,13 @@
 name: Release
 
+# A new version in manifest.json on main is a release: this workflow sets the tag v<version> and creates the
+# GitHub release – a pre-release when the version contains a "-" (beta, rc). Pushing a tag by hand works as well.
 on:
   push:
+    branches: [main]
+    paths: ["custom_components/home_presence/manifest.json"]
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -12,16 +17,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check version and read the notes
-        id: notes
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          manifest=$(python3 -c "import json;print(json.load(open('custom_components/home_presence/manifest.json'))['version'])")
-          if [ "$version" != "$manifest" ]; then echo "tag $version != manifest $manifest"; exit 1; fi
-          awk -v v="## $version" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
-          if [[ "$version" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
-      - uses: softprops/action-gh-release@v2
         with:
-          name: HomePresence ${{ github.ref_name }}
+          fetch-depth: 0
+      - name: Version, notes and whether it is new
+        id: v
+        run: |
+          version=$(python3 -c "import json;print(json.load(open('custom_components/home_presence/manifest.json'))['version'])")
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "tag ${GITHUB_REF_NAME} != manifest $version"; exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE}" != "tag" ] && git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version exists already – nothing to release"; echo "new=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          awk -v v="## $version" '$0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          echo "new=true" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.v.outputs.new == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: HomePresence v${{ steps.v.outputs.version }}
           body_path: notes.md
-          prerelease: ${{ steps.notes.outputs.prerelease }}
+          prerelease: ${{ steps.v.outputs.prerelease }}
