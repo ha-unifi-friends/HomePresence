@@ -112,3 +112,54 @@ async def test_accept_noisy_suggestion_ignores_sensor(hass: HomeAssistant) -> No
     await hass.async_block_till_done()
     assert entry.options["ignored"] == ["binary_sensor.katze"]
     assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_repair_issue_for_missing_entrance_and_fix(hass: HomeAssistant) -> None:
+    from homeassistant.helpers import issue_registry as ir
+
+    from custom_components.home_presence.const import CONF_ENTRANCES
+    from custom_components.home_presence.repairs import MissingSourcesFlow, issue_id
+
+    entry = await _setup(hass, {**OPTIONS, CONF_ENTRANCES: ["binary_sensor.weg"]})
+    hass.bus.async_fire("homeassistant_started")  # the check waits for Home Assistant to be up
+    await hass.async_block_till_done()
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id(entry))
+    assert issue is not None and issue.is_fixable
+    assert issue.translation_placeholders == {"entities": "binary_sensor.weg"}
+
+    flow = MissingSourcesFlow(entry.entry_id)
+    flow.hass = hass
+    result = await flow.async_step_init()
+    assert result["step_id"] == "confirm"
+    await flow.async_step_confirm({})
+    await hass.async_block_till_done()
+    assert entry.options[CONF_ENTRANCES] == []
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id(entry)) is None
+
+
+async def test_repair_issue_when_household_is_gone(hass: HomeAssistant) -> None:
+    from homeassistant.helpers import issue_registry as ir
+
+    from custom_components.home_presence.repairs import issue_id
+
+    entry = await _setup(hass, {CONF_PERSONS: ["person.gibts_nicht"]})
+    hass.bus.async_fire("homeassistant_started")
+    await hass.async_block_till_done()
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id(entry))
+    assert issue is not None and not issue.is_fixable
+    assert issue.translation_key == "missing_household"
+
+
+async def test_diagnostics_hide_names(hass: HomeAssistant) -> None:
+    import json
+
+    from custom_components.home_presence.diagnostics import async_get_config_entry_diagnostics
+
+    entry = await _setup(hass)
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    text = json.dumps(diag)
+    for secret in ("Anna", "Oma", "anna", "oma_wifi", "person.oma"):
+        assert secret not in text
+    assert diag["options"]["household"] == 1
+    assert diag["result"]["persons"]["person_1"]["state"] == "home"
+    assert diag["signals"]["router"] == 2

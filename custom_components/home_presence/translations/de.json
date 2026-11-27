@@ -160,5 +160,25 @@
         }
       }
     }
+  },
+  "issues": {
+    "missing_sources": {
+      "title": "HomePresence: gewählte Entitäten fehlen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Fehlende Entitäten entfernen",
+            "description": "Diese Entitäten sind in HomePresence gewählt, gibt es aber nicht mehr: {entities}.\n\nAbsenden entfernt sie aus der Konfiguration. Wurde eine nur umbenannt, abbrechen und sie unter *Konfigurieren* neu wählen."
+          }
+        },
+        "abort": {
+          "entry_gone": "HomePresence ist nicht mehr eingerichtet."
+        }
+      }
+    },
+    "missing_household": {
+      "title": "HomePresence: der Haushalt fehlt",
+      "description": "Keine der als Haushalt gewählten Personen gibt es mehr ({entities}). HomePresence → *Konfigurieren* → *Allgemein* öffnen und den Haushalt neu wählen."
+    }
   }
 }

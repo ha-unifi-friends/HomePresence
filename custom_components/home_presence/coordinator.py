@@ -17,9 +17,11 @@ from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from . import repairs
 from .const import CONF_FRIGATE_PREFIX, CONF_GUEST_WIFI, DEFAULT_FRIGATE_PREFIX, DOMAIN, SAVE_DELAY, UPDATE_INTERVAL
 from .core import Engine, Result
 from .discovery import DOMAINS, EntityInfo, build_setup, entity_info, snapshot
@@ -60,6 +62,12 @@ class PresenceCoordinator(DataUpdateCoordinator[Result]):
         self._unsubs.append(self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._on_state, self._is_relevant))
         self._unsubs.append(self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry))
         await self._subscribe_frigate()
+        self._unsubs.append(async_at_started(self.hass, self._on_started))
+
+    @callback
+    def _on_started(self, _hass: HomeAssistant) -> None:
+        """Once Home Assistant runs, every entity exists – check the chosen ones (a callback: stays in the loop)."""
+        repairs.async_check(self.hass, self.config_entry)
 
     @callback
     def async_unsubscribe(self) -> None:
@@ -81,6 +89,8 @@ class PresenceCoordinator(DataUpdateCoordinator[Result]):
         snap = snapshot(self.hass, self.info, self.options)
         self._relevant = set(snap) | set(self.options.get(CONF_GUEST_WIFI) or ())
         self._relevant |= {f"person.{p.id}" for p in self.engine.setup.persons}
+        if self.hass.is_running:  # during start-up not every entity exists yet
+            repairs.async_check(self.hass, self.config_entry)
 
     # ------------------------------------------------------------------------------------------- events
     @callback

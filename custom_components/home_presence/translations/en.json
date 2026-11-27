@@ -160,5 +160,25 @@
         }
       }
     }
+  },
+  "issues": {
+    "missing_sources": {
+      "title": "HomePresence: chosen entities are gone",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Remove missing entities",
+            "description": "These entities were chosen in HomePresence but no longer exist: {entities}.\n\nSubmit to remove them from the configuration. If one was only renamed, cancel and choose it again under *Configure* instead."
+          }
+        },
+        "abort": {
+          "entry_gone": "HomePresence is no longer set up."
+        }
+      }
+    },
+    "missing_household": {
+      "title": "HomePresence: the household is gone",
+      "description": "None of the people chosen as household exist any more ({entities}). Open HomePresence → *Configure* → *General* and choose the household again."
+    }
   }
 }

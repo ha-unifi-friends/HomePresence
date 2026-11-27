@@ -31,6 +31,8 @@
 | `sensor.homepresence_suggestions` | learned suggestions (diagnostic) | `suggestions` |
 
 When an evaluation fails or the integration is unloaded, **every entity becomes `unavailable`** – no stale value.
+If an entity you chose is deleted, a **Repair** appears (*Settings → System → Repairs*) and removes it with one
+click. The device page offers a **diagnostics download** without names, faces, plates or positions.
 
 ### How it decides
 Per person, the first matching evidence wins: **room** (face on an inside camera, Bermuda area) → **leaving**
