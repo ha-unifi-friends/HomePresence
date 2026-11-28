@@ -91,7 +91,11 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Presenc
         if result is None
         else {
             "persons": persons,
-            "guests": {"count": result.guests.count, "estimates": result.guests.estimates},
+            "guests": {
+                "count": result.guests.count,
+                "possible": result.guests.possible,
+                "estimates": result.guests.estimates,
+            },
             "strangers": result.strangers.count,
             "house": result.house.state,
             "areas_occupied": sum(1 for a in result.areas.values() if a.occupied),

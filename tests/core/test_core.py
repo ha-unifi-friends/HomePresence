@@ -213,17 +213,18 @@ def test_guest_wifi_devices():
     assert r.guests.count == 3
 
 
-def test_presence_in_unexplained_rooms():
+def test_presence_without_floors_is_explained_by_anyone_located():
+    """Without floors the whole house is one zone: Anna located in the kitchen explains presence elsewhere."""
     e = Engine(setup())
     signals = [
         sig("sensor.anna_area", Kind.ROOM, "Küche"),
         sig("device_tracker.anna_wifi", Kind.ROUTER, "home"),
         gps("device_tracker.ben_gps", "Arbeit", ll=north(5000)),
         sig("binary_sensor.wz_mmwave", Kind.PRESENCE, "on", at=0, area="wohnzimmer"),
-        sig("binary_sensor.eingang_mmwave", Kind.PRESENCE, "on", at=0, area="eingang"),
     ]
-    r = run(e, 100, *signals)
-    assert r.guests.count == 2  # Anna in the kitchen, Ben away – two other rooms occupied
+    g = run(e, 1000, *signals).guests
+    assert (g.count, g.possible) == (0, 0)
+    assert any("house" in r and "Anna" in r for r in g.possible_reasons)
 
 
 def test_child_without_phone_explains_one_room():
@@ -777,3 +778,130 @@ def test_linked_bermuda_tracker_is_not_suggested_as_belonging_to_the_person():
         t += 3600
         run(e, t, gps("device_tracker.ben_gps", "home"), ble(BERMUDA_TRACKER, reported=t))
     assert not [s for s in e.learner.suggestions(e.setup, t) if s.kind == "belongs_to"]
+
+
+# ------------------------------------------------------------------------------------ guests: sure vs. possible
+FLOORS = {"wohnzimmer": "eg", "kueche": "eg", "eingang": "eg", "gaestezimmer": "og", "gang_og": "og", "bureau": "og"}
+
+
+def floor_setup(persons=(ANNA, BEN)):
+    return Setup(
+        persons=tuple(persons),
+        areas={
+            **AREAS,
+            "gaestezimmer": "Gästezimmer",
+            "gang_og": "Gang OG",
+            "bureau": "Bureau",
+            "werkstatt": "Werkstatt",
+        },
+        outside_areas=frozenset({"garten"}),
+        home=HOME_LL,
+        area_floors=FLOORS,
+        floors={"eg": "EG", "og": "OG"},
+    )
+
+
+def test_guest_scenario_bermuda_room_and_mmwave_same_floor():
+    """Observed: SS in the office (no scanner), Bermuda says guest room, mmWave in the hall (same floor) on for long."""
+    ss = Person("ss30", "SS", trackers=("device_tracker.ss_ble",), rooms=("sensor.ss_area",))
+    geisi = Person("geisi", "Geisi", trackers=("device_tracker.geisi_gps",))
+    e = Engine(floor_setup(persons=(ss, geisi)))
+    g = run(
+        e,
+        10_000,
+        Signal("device_tracker.ss_ble", Kind.BLE, "home", 0, updated=9_990, reported=9_990),
+        sig("sensor.ss_area", Kind.ROOM, "Gästezimmer"),
+        gps("device_tracker.geisi_gps", "home"),
+        sig("binary_sensor.gang_mmwave", Kind.PRESENCE, "on", at=0, area="gang_og"),
+    ).guests
+    assert (g.count, g.possible) == (0, 0)
+    assert any(r.startswith("OG:") and "SS" in r and "no guest" in r for r in g.possible_reasons)
+
+
+def test_household_downstairs_presence_upstairs_is_only_possible():
+    e = Engine(floor_setup(persons=(ANNA,)))
+    g = run(
+        e,
+        10_000,
+        sig("sensor.anna_area", Kind.ROOM, "Küche"),
+        sig("device_tracker.anna_wifi", Kind.ROUTER, "home"),
+        sig("binary_sensor.gang_mmwave", Kind.PRESENCE, "on", at=10_000 - 301, area="gang_og"),
+    ).guests
+    assert g.count == 0  # not sure – only possible
+    assert g.possible == 1
+    assert g.estimates["rooms"] == 1
+
+
+def test_short_presence_upstairs_is_not_possible():
+    e = Engine(floor_setup(persons=(ANNA,)))
+    g = run(
+        e,
+        10_000,
+        sig("sensor.anna_area", Kind.ROOM, "Küche"),
+        sig("device_tracker.anna_wifi", Kind.ROUTER, "home"),
+        sig("binary_sensor.gang_mmwave", Kind.PRESENCE, "on", at=10_000 - 120, area="gang_og"),
+    ).guests
+    assert g.possible == 0
+
+
+def test_household_member_upstairs_recently_explains_the_floor():
+    e = Engine(floor_setup(persons=(ANNA,)))
+    run(e, 9_700, sig("sensor.anna_area", Kind.ROOM, "Bureau"), sig("device_tracker.anna_wifi", Kind.ROUTER, "home"))
+    g = run(
+        e,
+        10_000,  # 5 min later Anna has no room any more (no scanner reaches her)
+        sig("sensor.anna_area", Kind.ROOM, "unknown"),
+        sig("device_tracker.anna_wifi", Kind.ROUTER, "home"),
+        sig("binary_sensor.gang_mmwave", Kind.PRESENCE, "on", at=0, area="gang_og"),
+    ).guests
+    assert g.possible == 0
+    assert any("5 min ago" in r for r in g.possible_reasons)
+
+
+def test_activity_while_everybody_surely_away_with_door():
+    e = Engine(floor_setup())
+    far = [
+        gps("device_tracker.anna_gps", "not_home", ll=north(5000)),
+        gps("device_tracker.ben_gps", "not_home", ll=north(5000)),
+    ]
+    g = run(
+        e,
+        1000,
+        *far,
+        sig("binary_sensor.haustuer", Kind.DOOR, "off", at=990, area="eingang"),
+        sig("binary_sensor.wz_pir", Kind.MOTION, "on", at=995, area="wohnzimmer"),
+    ).guests
+    assert g.count >= 1
+    assert "activity_while_away" in g.estimates
+
+
+def test_no_activity_guest_while_somebody_arrives():
+    e = Engine(floor_setup())
+    run(
+        e,
+        0,
+        gps("device_tracker.ben_gps", "not_home", ll=north(900)),
+        gps("device_tracker.anna_gps", "not_home", ll=north(5000)),
+    )
+    r = run(
+        e,
+        30,
+        gps("device_tracker.ben_gps", "not_home", ll=north(500)),  # Ben is arriving
+        gps("device_tracker.anna_gps", "not_home", ll=north(5000)),
+        sig("binary_sensor.wz_pir", Kind.MOTION, "on", at=29, area="wohnzimmer"),
+    )
+    assert r.persons["ben"].state == ARRIVING
+    assert r.guests.count == 0
+
+
+def test_area_without_floor_is_whole_house_zone():
+    e = Engine(floor_setup(persons=(ANNA,)))
+    g = run(
+        e,
+        10_000,
+        sig("sensor.anna_area", Kind.ROOM, "Küche"),  # EG
+        sig("device_tracker.anna_wifi", Kind.ROUTER, "home"),
+        sig("binary_sensor.garage_mmwave", Kind.PRESENCE, "on", at=0, area="werkstatt"),  # area without floor
+    ).guests
+    assert g.possible == 0
+    assert any(r.startswith("house:") for r in g.possible_reasons)

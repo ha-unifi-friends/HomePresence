@@ -96,7 +96,6 @@ class Person:
 @dataclass(frozen=True, slots=True)
 class Timings:
     motion_hold: float = 300  # an area stays occupied this long after the last motion
-    presence_settle: float = 30  # a presence sensor must be on this long before it counts for guests
     face_ttl: float = 120  # a recognised face places a person for this long
     lock_ttl: float = 180  # an unlock by a known user counts as entry for this long
     arriving_max: float = 600  # longest "arriving" without an entry before it becomes "home"
@@ -121,6 +120,8 @@ class Setup:
     home: tuple[float, float] | None = None  # latitude, longitude of zone.home
     ignored: frozenset[str] = frozenset()  # sensors that must not count for house and guests (noisy)
     scanner_areas: Mapping[str, str] = field(default_factory=dict)  # Bluetooth scanner address (upper) → area_id
+    area_floors: Mapping[str, str] = field(default_factory=dict)  # area_id → floor_id (areas without floor: absent)
+    floors: Mapping[str, str] = field(default_factory=dict)  # floor_id → name
     timings: Timings = field(default_factory=Timings)
 
     def area_of_name(self, name: str) -> str | None:
@@ -132,6 +133,13 @@ class Setup:
             if aname.lower() == low:
                 return aid
         return None
+
+    def zone(self, area: str | None) -> str | None:
+        """The floor of an area – None means "the whole house" (no floors set up, or this area has none)."""
+        return self.area_floors.get(area) if area else None
+
+    def zone_name(self, zone: str | None) -> str:
+        return self.floors.get(zone, zone) if zone else "house"
 
     def is_outside(self, area: str | None) -> bool:
         return area is not None and area in self.outside_areas
@@ -198,6 +206,7 @@ class PersonResult:
     since: float = 0.0
     last_area: str | None = None
     distance_m: float | None = None
+    recent_areas: dict[str, float] = field(default_factory=dict)  # area → last time the person was located there
     probability: int | None = None  # % that the state is right
     home_probability: int | None = None  # % that the person is at home (house or property)
     evidence: list[str] = field(default_factory=list)  # each source with its weight
@@ -225,8 +234,10 @@ class GuestResult:
     count: int = 0
     visitors: list[str] = field(default_factory=list)  # named visitors (person ids)
     faces: list[str] = field(default_factory=list)  # faces Frigate knows that belong to no configured person
-    estimates: dict[str, int] = field(default_factory=dict)  # per method
+    estimates: dict[str, int] = field(default_factory=dict)  # per method (sure ones and "rooms")
     reasons: list[str] = field(default_factory=list)
+    possible: int = 0  # guests that might be there (steady presence nobody can explain) – not in count
+    possible_reasons: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)

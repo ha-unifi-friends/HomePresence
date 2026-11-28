@@ -5,15 +5,6 @@ from __future__ import annotations
 from .model import AreaResult, Kind, PersonResult, Setup, Signal, TrackedObject
 
 
-def momentary(s: Signal, now: float, setup: Setup) -> bool:
-    """Somebody is there *right now* (no hold time) – used for counting."""
-    if s.kind is Kind.PRESENCE:
-        return s.on and now - s.changed >= setup.timings.presence_settle
-    if s.kind is Kind.CAMERA:
-        return s.count > 0
-    return False
-
-
 def occupied(s: Signal, now: float, setup: Setup) -> bool:
     """Somebody is there or was there a moment ago (motion hold time)."""
     if s.kind is Kind.MOTION:

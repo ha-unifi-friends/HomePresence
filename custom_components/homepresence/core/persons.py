@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .model import (
     ARRIVING,
@@ -59,6 +59,7 @@ FAR_M = 5000.0
 FACT_AWAY_M = 2000.0
 GPS_INACCURATE_M = 100.0
 BLE_SOURCE_FRESH_S = 120.0  # the strongest scanner of a Bluetooth tracker places a person only this long
+RECENT_KEEP_S = 3600.0  # how long the rooms a person was in are remembered
 ENTRY_SETTLE = 60.0  # door movements this soon after an entry belong to the entry, not to leaving
 STALE_DECISION_S = 12 * 3600.0  # a GPS tracker without update for longer does not decide any more
 FACT_FRESH_S = 2 * 3600.0  # "far away" is a fact for learning only with a recent fix
@@ -108,6 +109,7 @@ class _Memory:
     entered_at: float | None = None
     last_area: str | None = None
     last_room_at: float = 0.0
+    recent: dict[str, float] = field(default_factory=dict)  # area → last time located there
     last_fact_home: float | None = None
     distance: float | None = None
 
@@ -216,6 +218,9 @@ class PersonLocator:
                     break
         if room:
             mem.last_area, mem.last_room_at = room[0], now
+            mem.recent[room[0]] = now
+        for a in [a for a, at in mem.recent.items() if now - at > RECENT_KEEP_S]:
+            del mem.recent[a]
 
         outside_face = next((o for o in my_faces if setup.object_outside(o)), None)
         if outside_face:
@@ -389,6 +394,7 @@ class PersonLocator:
         res.zone = zone if state == AWAY else None
         res.since = mem.since
         res.last_area = mem.last_area
+        res.recent_areas = dict(mem.recent)
         res.facts = {"home": facts_home, "away": facts_away}
         return res
 

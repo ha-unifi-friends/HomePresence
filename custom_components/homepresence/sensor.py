@@ -122,6 +122,8 @@ class GuestsSensor(PresenceEntity, SensorEntity):
         return {
             "visitors": [names.get(v, v) for v in g.visitors],
             "faces": g.faces,
+            "possible": g.possible,
+            "possible_reasons": g.possible_reasons,
             "estimates": g.estimates,
             "reasons": g.reasons,
         }

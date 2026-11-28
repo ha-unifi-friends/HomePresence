@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant, State, split_entity_id
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import floor_registry as fr
 
 from .const import (
     CONF_ENTRANCES,
@@ -145,7 +146,10 @@ def build_setup(hass: HomeAssistant, options: dict[str, Any], info: dict[str, En
     persons = [_person(hass, p, True, people.get(p, {})) for p in options.get(CONF_PERSONS) or []]
     persons += [_person(hass, p, False, people.get(p, {})) for p in options.get(CONF_VISITORS) or []]
 
-    areas = {a.id: a.name for a in ar.async_get(hass).async_list_areas()}
+    area_list = list(ar.async_get(hass).async_list_areas())
+    areas = {a.id: a.name for a in area_list}
+    area_floors = {a.id: a.floor_id for a in area_list if a.floor_id}
+    floors = {f.floor_id: f.name for f in fr.async_get(hass).async_list_floors()}
     cameras = {
         object_id(eid): i.area
         for eid, i in info.items()
@@ -164,6 +168,8 @@ def build_setup(hass: HomeAssistant, options: dict[str, Any], info: dict[str, En
         home=(float(lat), float(lon)) if lat is not None and lon is not None else None,
         ignored=frozenset(options.get(CONF_IGNORED) or ()),
         scanner_areas=scanner_areas(hass),
+        area_floors=area_floors,
+        floors=floors,
     )
 
 

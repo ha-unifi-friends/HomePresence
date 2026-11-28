@@ -181,15 +181,27 @@ Integration sieht nur Name, Score, Kamera und Zonen, und nur im Arbeitsspeicher.
 Alle Zahlen sind **Untergrenzen** («mindestens N»), nie eine Schätzung nach oben. Jedes Muster nennt seine Gründe.
 
 ### Gäste im Haus (`sensor.…_guests`)
-Das Maximum aus:
+Ein Gast wird nur aus **belastbaren** Hinweisen gemeldet. Der Zustand (und `binary_sensor.…_guests_present`) ist das
+Maximum der **sicheren** Methoden:
 1. **Bekannter Besuch** – HA-Personen, die als «regelmässiger Besuch» eingetragen und daheim sind (mit Namen).
-2. **Räume ohne Erklärung** – Bereiche mit *stetiger* Präsenz (mmWave seit ≥ 30 s, Kamera), in denen keine Person
-   des Haushalts geortet ist, minus Haushaltsmitglieder ohne Raum (sie könnten dort sein). PIR-Bewegung zählt
-   hier **nicht** – eine Person, die durchs Haus läuft, löst mehrere PIR aus.
-3. **Kameras** – Personen auf Innenkameras minus Haushaltsmitglieder, die drinnen sein könnten.
-4. **Gäste-WLAN** – Geräte im Gäste-WLAN.
-5. **Aktivität, während alle weg sind** – mindestens 1.
-6. **Gästemodus** – Schalter, mindestens 1.
+2. **Kameras** – Personen auf Innenkameras minus Haushaltsmitglieder, die drinnen sein könnten; Gesichter, die
+   Frigate kennt, die aber keiner Person hier gehören (`faces`).
+3. **Gäste-WLAN** – Geräte im Gäste-WLAN.
+4. **Aktivität, während alle sicher weg sind** – alle im Haushalt `away` *per Tracker* (GPS/WLAN/Bluetooth, nicht
+   bloss «kein Raumsensor sieht sie»), niemand `arriving`, und drinnen Bewegung, Präsenz oder eine Tür – mindestens 1.
+5. **Gästemodus** – Schalter, mindestens 1.
+
+**Möglich** (nur Attribut `possible` mit `possible_reasons`, *nicht* im Zustand): **Räume ohne Erklärung**.
+- Zone = **HA-Stockwerk** des Bereichs; ein Bereich ohne Stockwerk (oder ein Haus ohne Stockwerke) gehört zur Zone
+  «ganzes Haus».
+- Ein Bereich zählt nur, wenn dort **stetige** Präsenz (mmWave, Kamera) **≥ 5 min am Stück** besteht – PIR zählt nie
+  (eine Person, die durchs Haus läuft, löst mehrere PIR aus),
+- in derselben Zone **kein Haushaltsmitglied geortet ist oder in den letzten 10 min geortet war** (der Bluetooth-Raum
+  ist verzögert und ungenau: Bermuda meldet «Gästezimmer», man sitzt aber im Büro daneben),
+- und nach Abzug der Haushaltsmitglieder, die daheim sind, aber keinen Raum haben (jedes kann eine Zone erklären).
+
+`possible_reasons` nennt pro Zone, warum gezählt wurde oder nicht, z. B. «OG: presence in Gang OG – SS located in
+Gästezimmer 2 min ago, no guest». Beobachtet am 28.11.2026: Genau dieser Fall ergab vorher «1 Gast».
 
 ### Fremde draussen (`sensor.…_strangers`)
 Personen auf Aussenkameras bzw. in Aussen-Zonen von Frigate **ohne bekanntes Gesicht**, nach 10 s Gnadenfrist
