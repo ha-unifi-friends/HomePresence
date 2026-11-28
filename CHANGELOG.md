@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0-beta.8
+- Why? Every entity has a reason attribute with the sources and their age; areas say when a motion hold ends.
+- Every change is written to the logbook with its reason.
+- New action homepresence.explain returns the full derivation of an entity.
+- Ready-made dashboard card: docs/dashboard.md.
+
 ## 0.3.0-beta.7
 - Guests: only sure signs count in the state (visitors, cameras, guest Wi-Fi, guest mode, activity while everybody is surely away). Presence in rooms nobody can explain is shown as 'possible' only.
 - Possible guests per floor: presence must last 5 minutes and no household member may be on that floor now or in the last 10 minutes.
