@@ -24,3 +24,4 @@ SAVE_DELAY: Final = 300
 
 SERVICE_ACCEPT: Final = "accept_suggestion"
 SERVICE_DISMISS: Final = "dismiss_suggestion"
+SERVICE_EXPLAIN: Final = "explain"

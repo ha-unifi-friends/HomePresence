@@ -159,6 +159,16 @@
           "description": "For belongs_to: the person id."
         }
       }
+    },
+    "explain": {
+      "name": "Explain",
+      "description": "Why is a HomePresence entity in its state? Returns every source with its age and weight, the rule that applied and the reasons.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity",
+          "description": "A HomePresence entity (person, area, guests, strangers, house)."
+        }
+      }
     }
   },
   "issues": {

@@ -6,12 +6,22 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
-from .const import CONF_IGNORED, CONF_PEOPLE, CONF_PERSONS, CONF_VISITORS, DOMAIN, SERVICE_ACCEPT, SERVICE_DISMISS
+from .const import (
+    CONF_IGNORED,
+    CONF_PEOPLE,
+    CONF_PERSONS,
+    CONF_VISITORS,
+    DOMAIN,
+    SERVICE_ACCEPT,
+    SERVICE_DISMISS,
+    SERVICE_EXPLAIN,
+)
 from .coordinator import PresenceConfigEntry, PresenceCoordinator
+from .explain import explain
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -63,6 +73,22 @@ async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
         await coord.async_save()
         await coord.async_request_refresh()
 
+    async def handle_explain(call: ServiceCall) -> ServiceResponse:
+        entries = hass.config_entries.async_loaded_entries(DOMAIN)
+        if not entries:
+            raise ServiceValidationError("HomePresence is not set up")
+        try:
+            return explain(hass, entries[0].runtime_data, call.data["entity_id"])
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_EXPLAIN,
+        handle_explain,
+        schema=vol.Schema({vol.Required("entity_id"): cv.entity_id}),
+        supports_response=SupportsResponse.ONLY,
+    )
     hass.services.async_register(DOMAIN, SERVICE_ACCEPT, handle, schema=SUGGESTION_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_DISMISS, handle, schema=SUGGESTION_SCHEMA)
     return True

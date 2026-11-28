@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import PresenceConfigEntry, PresenceCoordinator
-from .entity import PresenceEntity
+from .entity import PresenceEntity, iso
 
 
 async def async_setup_entry(
@@ -32,6 +32,10 @@ class GuestsPresent(PresenceEntity, BinarySensorEntity):
     def is_on(self) -> bool:
         return self.coordinator.data.guests.count > 0
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"reason": "; ".join(self.coordinator.data.guests.reasons) or "no sure sign of guests"}
+
 
 class StrangersNearby(PresenceEntity, BinarySensorEntity):
     _attr_translation_key = "strangers_nearby"
@@ -43,6 +47,10 @@ class StrangersNearby(PresenceEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         return self.coordinator.data.strangers.count > 0
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"reason": "; ".join(self.coordinator.data.strangers.reasons) or "nobody unknown outside"}
 
 
 class HouseOccupied(PresenceEntity, BinarySensorEntity):
@@ -58,6 +66,10 @@ class HouseOccupied(PresenceEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         st = self.coordinator.data.house.state
         return True if st == "occupied" else False if st == "empty" else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"reason": "; ".join(self.coordinator.data.house.reasons)}
 
 
 class AreaOccupied(PresenceEntity, BinarySensorEntity):
@@ -81,6 +93,9 @@ class AreaOccupied(PresenceEntity, BinarySensorEntity):
             return {}
         names = {p.id: p.name for p in self.coordinator.engine.setup.persons}
         return {
+            "reason": a.reason,
+            "until": iso(a.until),
+            "details": a.details,
             "area_id": a.area,
             "outside": a.outside,
             "people": [names.get(p, p) for p in a.people],

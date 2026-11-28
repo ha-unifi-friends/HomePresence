@@ -53,6 +53,14 @@ the household is in, inside camera counts, guest Wi-Fi devices, activity while e
 Strangers are people on outside cameras without a known face, after a short grace period, not counting people who
 are just arriving. Details: [docs/CONCEPT.md](docs/CONCEPT.md).
 
+### Why? – transparency
+- Every entity has a `reason` attribute: one sentence with the sources and their age, e.g. *"motion 2 min ago:
+  binary_sensor.driveway – holds in 3 min"*. Persons add `evidence` (each source with weight and age), areas
+  `details` and `until`.
+- Every change is written to the **logbook** with its reason.
+- **`homepresence.explain`** (Developer tools → Actions) returns the full derivation of one entity.
+- A ready-made **dashboard card** ("who is where – and why"): [docs/dashboard.md](docs/dashboard.md).
+
 ### Bluetooth: home and room
 1. **Private BLE Device** (core integration) with the iPhone's IRK gives a Bluetooth tracker – a reliable *home*
    even when the phone drops Wi-Fi. Assign it under *Configure → Sources of a person*.

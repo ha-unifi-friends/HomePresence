@@ -68,6 +68,7 @@ class PersonSensor(PresenceEntity, SensorEntity):
             return {}
         areas = self.coordinator.engine.setup.areas
         return {
+            "reason": p.reason,
             "status": "room" if p.area else p.state,
             "area_id": p.area,
             "zone": p.zone,
@@ -120,6 +121,7 @@ class GuestsSensor(PresenceEntity, SensorEntity):
         g = self.coordinator.data.guests
         names = {p.id: p.name for p in self.coordinator.engine.setup.persons}
         return {
+            "reason": "; ".join(g.reasons) or "no sure sign of guests",
             "visitors": [names.get(v, v) for v in g.visitors],
             "faces": g.faces,
             "possible": g.possible,
@@ -145,6 +147,7 @@ class StrangersSensor(PresenceEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         s = self.coordinator.data.strangers
         return {
+            "reason": "; ".join(s.reasons) or "nobody unknown outside",
             "cameras": s.cameras,
             "zones": s.zones,
             "since": iso(s.since),
@@ -183,7 +186,7 @@ class HouseSensor(PresenceEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         h = self.coordinator.data.house
-        return {"arriving": h.arriving, "reasons": h.reasons}
+        return {"reason": "; ".join(h.reasons), "arriving": h.arriving, "reasons": h.reasons}
 
 
 class SuggestionsSensor(PresenceEntity, SensorEntity):

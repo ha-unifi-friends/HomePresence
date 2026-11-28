@@ -159,6 +159,16 @@
           "description": "Bei belongs_to: die Personen-ID (Objekt-ID der Personen-Entität)."
         }
       }
+    },
+    "explain": {
+      "name": "Erklären",
+      "description": "Warum ist eine HomePresence-Entität in ihrem Zustand? Liefert jede Quelle mit Alter und Gewicht, die angewandte Regel und die Gründe.",
+      "fields": {
+        "entity_id": {
+          "name": "Entität",
+          "description": "Eine HomePresence-Entität (Person, Bereich, Gäste, Fremde, Haus)."
+        }
+      }
     }
   },
   "issues": {

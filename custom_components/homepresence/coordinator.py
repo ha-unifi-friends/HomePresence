@@ -25,6 +25,7 @@ from . import repairs
 from .const import CONF_FRIGATE_PREFIX, CONF_GUEST_WIFI, DEFAULT_FRIGATE_PREFIX, DOMAIN, SAVE_DELAY, UPDATE_INTERVAL
 from .core import Engine, Result
 from .discovery import DOMAINS, EntityInfo, build_setup, entity_info, snapshot
+from .explain import EVENT_CHANGE, changes
 
 LOGGER = logging.getLogger(__package__)
 
@@ -154,4 +155,13 @@ class PresenceCoordinator(DataUpdateCoordinator[Result]):
             LOGGER.exception("Evaluation failed")
             raise UpdateFailed(f"evaluation failed: {err}") from err
         self._store.async_delay_save(self._dump, SAVE_DELAY)
+        self._log_changes(result)
         return result
+
+    @callback
+    def _log_changes(self, result: Result) -> None:
+        """One logbook line per changed state, saying why (see logbook.py)."""
+        for domain, suffix, message in changes(self.data, result, self.engine.setup.areas):
+            entity_id = self._ent_reg.async_get_entity_id(domain, DOMAIN, f"{self.config_entry.entry_id}_{suffix}")
+            if entity_id:
+                self.hass.bus.async_fire(EVENT_CHANGE, {"entity_id": entity_id, "message": message})

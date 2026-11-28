@@ -239,6 +239,14 @@ Gelernt wird nur aus Fakten – nie aus den eigenen Schlüssen – und nur als *
 Gespeichert wird wenig: Zähler, vier Zahlen pro Quelle und die letzten 30 Wechsel pro Gerät/Person
 (`.storage/homepresence.*`).
 
+## 9b · Transparenz – warum?
+
+- **`reason`** an jeder Entität: ein Satz mit den Quellen und ihrem Alter («Bewegung vor 2 min: … – hält noch 3 min»).
+  Personen zusätzlich `evidence` (jede Quelle mit Gewicht und Alter), Bereiche `details` und `until`.
+- **Logbuch:** jede Änderung mit Grund (Ereignis `homepresence_change`, beschrieben in `logbook.py`).
+- **Dienst `homepresence.explain`:** die ganze Herleitung einer Entität (Quellen, Regel, Räume der letzten Stunde).
+- **Dashboard-Karte** zum Kopieren: `docs/dashboard.md` (Markdown-Karte, keine Zusatzkarte nötig).
+
 ## 10 · Robustheit und Datenschutz
 
 - **Kein stehengebliebener Wert:** Auswertung fehlgeschlagen oder Integration entladen → alle Entitäten `unavailable`

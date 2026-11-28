@@ -39,6 +39,7 @@ from .model import (
     Setup,
     Signal,
     TrackedObject,
+    ago,
 )
 from .probability import (
     LR_DEFAULT,
@@ -141,8 +142,17 @@ class PersonLocator:
             lr = (learned(source, kind, says_home) if learned and kind else None) or default
             lr = lr**factor  # factor < 1 pulls the ratio towards ×1 (= says nothing)
             lrs.append(lr)
-            note = f" (weight {factor:.0%})" if factor < 0.99 else ""
+            notes = []
+            if (sig := signals.get(source)) is not None:
+                notes.append(ago(now - sig.reported_at))
+            if factor < 0.99:
+                notes.append(f"weight {factor:.0%}")
+            note = f" ({', '.join(notes)})" if notes else ""
             res.evidence.append(f"{source}: {'home' if says_home else 'away'} ×{lr:.2g}{note}")
+
+        def seen(entity_id: str) -> str:
+            sig = signals.get(entity_id)
+            return f"{entity_id} ({ago(now - sig.reported_at)})" if sig is not None else entity_id
 
         trackers = [signals[e] for e in person.trackers if e in signals and signals[e].available]
         trackers.sort(key=lambda s: s.reported_at, reverse=True)  # freshest first
@@ -293,7 +303,8 @@ class PersonLocator:
         if room:
             state = room[0]
             res.sources.append(room[1])
-            res.reasons.append(f"room from {room[1]}")
+            src = seen(room[1]) if room[1] in signals else room[1].replace("@scanner", " – strongest Bluetooth scanner")
+            res.reasons.append(f"in {setup.areas.get(room[0], room[0])}: {src}")
         elif (
             was_inside
             and door_at is not None
@@ -307,7 +318,11 @@ class PersonLocator:
         elif local_home or unlock:
             state = HOME
             res.sources += [s.entity_id for s in local_home] + ([unlock.entity_id] if unlock else [])
-            res.reasons.append("connected at home" if local_home else "unlocked with own code")
+            res.reasons.append(
+                "at home: " + ", ".join(seen(s.entity_id) for s in local_home)
+                if local_home
+                else f"unlocked with own code: {seen(unlock.entity_id)}"  # type: ignore[union-attr]
+            )
         elif gps_home:
             res.sources += [s.entity_id for s in gps_home]
             if prev in (AWAY, ARRIVING):
@@ -324,7 +339,7 @@ class PersonLocator:
                     res.reasons.append("GPS home, not inside yet")
             else:
                 state = HOME
-                res.reasons.append("GPS home")
+                res.reasons.append("GPS home: " + ", ".join(seen(s.entity_id) for s in gps_home))
         elif entered_now or (mem.entered_at is not None and now - mem.entered_at <= t.entered_hold and not far):
             state = HOME
             if entered_now:
@@ -354,7 +369,11 @@ class PersonLocator:
         elif trackers or room_available:
             state = AWAY
             res.sources += [s.entity_id for s in trackers]
-            res.reasons.append(f"in zone {zone}" if zone else "no source sees the person at home")
+            res.reasons.append(
+                f"in zone {zone}: {seen(gps[0].entity_id)}"
+                if zone and gps
+                else "no source sees the person at home: " + ", ".join(seen(s.entity_id) for s in trackers[:3])
+            )
         else:
             state = UNKNOWN
             res.reasons.append("no usable source")
@@ -389,6 +408,7 @@ class PersonLocator:
         res.probability = pct(p)
         res.confidence = "high" if (p or 0) >= 0.9 else "medium" if (p or 0) >= 0.7 else "low"
 
+        res.reason = "; ".join(res.reasons)
         res.state = state
         res.area = state if state not in (HOME, ARRIVING, LEAVING, AWAY, UNKNOWN) else None
         res.zone = zone if state == AWAY else None

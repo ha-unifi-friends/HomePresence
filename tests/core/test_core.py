@@ -905,3 +905,34 @@ def test_area_without_floor_is_whole_house_zone():
     ).guests
     assert g.possible == 0
     assert any(r.startswith("house:") for r in g.possible_reasons)
+
+
+# ------------------------------------------------------------------------------------ transparency
+def test_area_reason_with_motion_hold():
+    e = Engine(setup())
+    r = run(e, 1000, sig("binary_sensor.einfahrt_pir", Kind.MOTION, "off", at=880, area="garten"))
+    a = r.areas["garten"]
+    assert a.occupied
+    assert a.reason == "motion 2 min ago: binary_sensor.einfahrt_pir – holds in 3 min"
+    assert a.until == 880 + 300
+
+
+def test_area_reason_when_free_and_with_person():
+    e = Engine(setup())
+    r = run(
+        e,
+        2000,
+        sig("binary_sensor.k_pir", Kind.MOTION, "off", at=1000, area="kueche"),
+        sig("sensor.anna_area", Kind.ROOM, "Wohnzimmer"),
+    )
+    assert r.areas["kueche"].reason == "free – last motion 17 min ago (binary_sensor.k_pir)"
+    assert r.areas["wohnzimmer"].reason == "Anna located here (sensor.anna_area)"
+    assert r.areas["wohnzimmer"].until is None
+
+
+def test_person_reason_names_sources_with_age():
+    e = Engine(setup())
+    wifi = Signal("device_tracker.anna_wifi", Kind.ROUTER, "home", 0, updated=1000, reported=1940)
+    p = run(e, 2000, wifi).persons["anna"]
+    assert p.reason == "at home: device_tracker.anna_wifi (60 s ago)"
+    assert p.evidence == ["device_tracker.anna_wifi: home ×20 (60 s ago)"]

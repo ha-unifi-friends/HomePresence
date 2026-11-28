@@ -74,6 +74,26 @@ class Signal:
             return 1 if self.state == "on" else 0
 
 
+def ago(seconds: float) -> str:
+    """Plain-language age: "just now", "40 s ago", "3 min ago", "2 h ago", "3 d ago"."""
+    s = max(0.0, seconds)
+    if s < 10:
+        return "just now"
+    if s < 90:
+        return f"{round(s)} s ago"
+    if s < 90 * 60:
+        return f"{round(s / 60)} min ago"
+    if s < 36 * 3600:
+        return f"{round(s / 3600)} h ago"
+    return f"{round(s / 86400)} d ago"
+
+
+def within(seconds: float) -> str:
+    """Plain-language time ahead: "in 40 s", "in 3 min"."""
+    s = max(0.0, seconds)
+    return f"in {round(s)} s" if s < 90 else f"in {round(s / 60)} min"
+
+
 @dataclass(frozen=True, slots=True)
 class Person:
     """A person the integration follows. `id` is the object id of the HA person entity."""
@@ -203,6 +223,7 @@ class PersonResult:
     confidence: str = "low"  # high · medium · low
     sources: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
+    reason: str = ""  # one sentence: why this state
     since: float = 0.0
     last_area: str | None = None
     distance_m: float | None = None
@@ -227,6 +248,9 @@ class AreaResult:
     people: list[str] = field(default_factory=list)  # person ids located here
     count: int = 0  # people seen by cameras here (0 = no camera)
     sources: list[str] = field(default_factory=list)
+    details: list[str] = field(default_factory=list)  # each source in plain language, with its age
+    reason: str = ""  # one sentence: why occupied or free
+    until: float | None = None  # occupied only by motion hold: when it turns free unless something new happens
 
 
 @dataclass(slots=True)

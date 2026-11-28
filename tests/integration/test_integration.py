@@ -213,3 +213,23 @@ async def test_bermuda_device_of_a_private_ble_phone_and_scanner_areas(hass: Hom
     assert anna.rooms == (room.entity_id,)
     assert anna.linked == (twin.entity_id,)
     assert scanner_areas(hass) == {"AA:BB:CC:00:00:01": area.id}
+
+
+async def test_explain_service_and_logbook_events(hass: HomeAssistant) -> None:
+    entry = await _setup(hass)
+    ent = er.async_get(hass)
+    anna = next(e.entity_id for e in ent.entities.values() if e.unique_id == f"{entry.entry_id}_person_anna")
+    assert hass.states.get(anna).attributes["reason"].startswith("at home: device_tracker.anna_wifi")
+
+    result = await hass.services.async_call(DOMAIN, "explain", {"entity_id": anna}, blocking=True, return_response=True)
+    assert result["person"] == "Anna"
+    assert result["state"] == "home"
+    assert result["probability"] == 95
+    assert any("anna_wifi" in x for x in result["evidence"])
+
+    events = []
+    hass.bus.async_listen("homepresence_change", lambda ev: events.append(ev.data))
+    hass.states.async_set("device_tracker.anna_wifi", "not_home", {"source_type": "router"})
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=2))
+    await hass.async_block_till_done()
+    assert any(ev["entity_id"] == anna and ev["message"].startswith("Anna: away") for ev in events)
