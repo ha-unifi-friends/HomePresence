@@ -696,3 +696,84 @@ def test_hints_for_missing_area_gps_only_and_stale_tracker():
     e.learner.dismiss("no_area", "binary_sensor.bm_kuche_motion")
     r = run(e, now + 1, sig("binary_sensor.bm_kuche_motion", Kind.MOTION, "off", at=0))
     assert not any(s.kind == "no_area" for s in r.suggestions)
+
+
+# ------------------------------------------------------------------- Bluetooth: Bermuda and scanner room
+PHONE_BLE = "device_tracker.phone_ble"
+BERMUDA_TRACKER = "device_tracker.phone_bermuda_tracker"
+
+
+def ble(eid, state="home", source=None, reported=100.0):
+    return Signal(
+        eid, Kind.BLE, state, 0, attrs={"source": source} if source else {}, updated=reported, reported=reported
+    )
+
+
+def scanner_setup(rooms=()):
+    p = Person("ss30", "SS", trackers=(PHONE_BLE,), rooms=rooms)
+    return setup(persons=(p,), scanner_areas={"AA:BB:CC:00:00:01": "wohnzimmer", "AA:BB:CC:00:00:02": "garten"})
+
+
+def test_room_from_fresh_scanner_source():
+    e = Engine(scanner_setup())
+    r = run(e, 150, ble(PHONE_BLE, source="aa:bb:cc:00:00:01", reported=100))
+    p = r.persons["ss30"]
+    assert p.state == "wohnzimmer"
+    assert p.sources == [f"{PHONE_BLE}@scanner"]
+    assert p.probability == round(0.91 * 0.6 * 100)  # Bluetooth alone: 91 % at home × 0.6 for the scanner room
+
+
+def test_old_scanner_source_gives_no_room():
+    e = Engine(scanner_setup())
+    p = run(e, 100 + 121, ble(PHONE_BLE, source="AA:BB:CC:00:00:01", reported=100)).persons["ss30"]
+    assert p.state == HOME  # a stale scanner is worse than no room
+
+
+def test_unknown_scanner_gives_no_room():
+    e = Engine(scanner_setup())
+    assert run(e, 110, ble(PHONE_BLE, source="11:22:33:44:55:66", reported=100)).persons["ss30"].state == HOME
+
+
+def test_bermuda_room_sensor_wins_over_scanner_source():
+    e = Engine(scanner_setup(rooms=("sensor.phone_area",)))
+    r = run(
+        e,
+        110,
+        ble(PHONE_BLE, source="AA:BB:CC:00:00:01", reported=100),
+        sig("sensor.phone_area", Kind.ROOM, "Küche"),
+    )
+    assert r.persons["ss30"].state == "kueche"
+    e = Engine(scanner_setup(rooms=("sensor.phone_area",)))
+    r = run(
+        e, 110, ble(PHONE_BLE, source="AA:BB:CC:00:00:01", reported=100), sig("sensor.phone_area", Kind.ROOM, "unknown")
+    )
+    assert r.persons["ss30"].state == HOME  # Bermuda says "no room" – the scanner source is not used instead
+
+
+def test_bermuda_tracker_and_private_ble_of_one_phone_are_one_witness():
+    p = Person("ss30", "SS", trackers=(PHONE_BLE, BERMUDA_TRACKER))
+    e = Engine(setup(persons=(p,)))
+    one = run(Engine(setup(persons=(Person("ss30", "SS", trackers=(PHONE_BLE,)),))), 110, ble(PHONE_BLE)).persons[
+        "ss30"
+    ]
+    both = run(e, 110, ble(PHONE_BLE), ble(BERMUDA_TRACKER)).persons["ss30"]
+    assert one.probability == 91
+    assert both.probability == 95  # 10 × 10^¼ ≈ 18 → 95 % instead of 10 × 10 = 100 → 99 %
+
+
+def test_linked_bermuda_tracker_is_not_suggested_as_belonging_to_the_person():
+    p = Person("ben", "Ben", trackers=("device_tracker.ben_gps",), linked=(BERMUDA_TRACKER,))
+    e = Engine(setup(persons=(p,)))
+    t = 0.0
+    run(e, t, gps("device_tracker.ben_gps", "home"), ble(BERMUDA_TRACKER, reported=t))
+    for _ in range(6):
+        t += 3600
+        run(
+            e,
+            t,
+            gps("device_tracker.ben_gps", "not_home", ll=north(5000)),
+            ble(BERMUDA_TRACKER, "not_home", reported=t),
+        )
+        t += 3600
+        run(e, t, gps("device_tracker.ben_gps", "home"), ble(BERMUDA_TRACKER, reported=t))
+    assert not [s for s in e.learner.suggestions(e.setup, t) if s.kind == "belongs_to"]

@@ -48,18 +48,76 @@ def object_id(entity_id: str) -> str:
     return split_entity_id(entity_id)[1]
 
 
-def _bermuda_rooms(hass: HomeAssistant, trackers: list[str]) -> list[str]:
-    """Bermuda area sensors on the same device as one of the person's trackers."""
-    ent_reg = er.async_get(hass)
-    rooms: list[str] = []
+def _device_keys(dev: dr.DeviceEntry | None) -> set[tuple[str, str]]:
+    """What identifies the physical device: identifiers and connections (e.g. ("private_ble_device", <key>)).
+    Bermuda creates its own device for a Private BLE Device phone, but with the same identifier."""
+    if dev is None:
+        return set()
+    return {tuple(x) for x in dev.identifiers} | {tuple(x) for x in dev.connections}  # type: ignore[misc]
+
+
+def _tracker_devices(hass: HomeAssistant, trackers: list[str]) -> tuple[set[str], set[tuple[str, str]]]:
+    """Device ids and device keys of a person's trackers."""
+    ent_reg, dev_reg = er.async_get(hass), dr.async_get(hass)
+    ids: set[str] = set()
+    keys: set[tuple[str, str]] = set()
     for t in trackers:
         entry = ent_reg.async_get(t)
-        if not entry or not entry.device_id:
+        if entry and entry.device_id:
+            ids.add(entry.device_id)
+            keys |= _device_keys(dev_reg.async_get(entry.device_id))
+    return ids, keys
+
+
+def _same_phone_devices(hass: HomeAssistant, trackers: list[str]) -> set[str]:
+    """The trackers' own devices plus every other device that shares a device key with one of them."""
+    ids, keys = _tracker_devices(hass, trackers)
+    if keys:
+        ids |= {d.id for d in dr.async_get(hass).devices.values() if _device_keys(d) & keys}
+    return ids
+
+
+def _bermuda_rooms(hass: HomeAssistant, devices: set[str]) -> list[str]:
+    """Bermuda area sensors on the same device as a tracker, or on a Bermuda device of the same phone."""
+    ent_reg = er.async_get(hass)
+    return sorted(
+        e.entity_id
+        for d in devices
+        for e in er.async_entries_for_device(ent_reg, d)
+        if e.platform == "bermuda" and e.domain == "sensor" and e.entity_id.endswith("_area")
+    )
+
+
+def _linked_trackers(hass: HomeAssistant, devices: set[str], own: list[str]) -> list[str]:
+    """Other device_trackers of the same phone (e.g. Bermuda's tracker for a Private BLE Device)."""
+    ent_reg = er.async_get(hass)
+    return sorted(
+        e.entity_id
+        for d in devices
+        for e in er.async_entries_for_device(ent_reg, d)
+        if e.domain == "device_tracker" and e.entity_id not in own
+    )
+
+
+def scanner_areas(hass: HomeAssistant) -> dict[str, str]:
+    """Bluetooth scanner address → area of the device behind it.
+
+    Remote scanners (Shelly, ESPHome …) are registered as Bluetooth config entries whose unique id is the scanner
+    address and whose data names the source device; a local adapter has its own device under its entry."""
+    dev_reg = dr.async_get(hass)
+    out: dict[str, str] = {}
+    for entry in hass.config_entries.async_entries("bluetooth"):
+        address = (entry.unique_id or "").upper()
+        if not address:
             continue
-        for e in er.async_entries_for_device(ent_reg, entry.device_id):
-            if e.platform == "bermuda" and e.domain == "sensor" and e.entity_id.endswith("_area"):
-                rooms.append(e.entity_id)
-    return rooms
+        devices = []
+        if source_device := (entry.data or {}).get("source_device_id"):
+            devices.append(dev_reg.async_get(source_device))
+        devices += dr.async_entries_for_config_entry(dev_reg, entry.entry_id)
+        area = next((d.area_id for d in devices if d is not None and d.area_id), None)
+        if area:
+            out[address] = area
+    return out
 
 
 def _person(hass: HomeAssistant, entity_id: str, household: bool, extra: dict[str, Any]) -> Person:
@@ -67,7 +125,8 @@ def _person(hass: HomeAssistant, entity_id: str, household: bool, extra: dict[st
     name = (st.attributes.get("friendly_name") if st else None) or object_id(entity_id).replace("_", " ").title()
     trackers = list(st.attributes.get("device_trackers") or []) if st else []
     trackers += [t for t in extra.get("trackers", []) if t not in trackers]
-    rooms = list(extra.get("rooms") or []) or _bermuda_rooms(hass, trackers)
+    devices = _same_phone_devices(hass, trackers)
+    rooms = list(extra.get("rooms") or []) or _bermuda_rooms(hass, devices)
     return Person(
         id=object_id(entity_id),
         name=str(name),
@@ -77,6 +136,7 @@ def _person(hass: HomeAssistant, entity_id: str, household: bool, extra: dict[st
         faces=tuple(extra.get("faces") or [name]),  # default: Frigate face named like the person
         lock_users=tuple(extra.get("lock_users") or [name]),
         plates=tuple(extra.get("plates") or ()),
+        linked=tuple(_linked_trackers(hass, devices, trackers)),
     )
 
 
@@ -103,6 +163,7 @@ def build_setup(hass: HomeAssistant, options: dict[str, Any], info: dict[str, En
         camera_areas=cameras,
         home=(float(lat), float(lon)) if lat is not None and lon is not None else None,
         ignored=frozenset(options.get(CONF_IGNORED) or ()),
+        scanner_areas=scanner_areas(hass),
     )
 
 
@@ -128,6 +189,7 @@ def to_signal(state: State, info: EntityInfo | None, guest_wifi: frozenset[str])
         area=info.area if info else None,
         attrs=dict(state.attributes),
         updated=state.last_updated.timestamp(),
+        reported=state.last_reported.timestamp(),
     )
 
 

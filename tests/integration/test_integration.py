@@ -163,3 +163,53 @@ async def test_diagnostics_hide_names(hass: HomeAssistant) -> None:
     assert diag["options"]["household"] == 1
     assert diag["result"]["persons"]["person_1"]["state"] == "home"
     assert diag["signals"]["router"] == 2
+
+
+async def test_bermuda_device_of_a_private_ble_phone_and_scanner_areas(hass: HomeAssistant) -> None:
+    """Bermuda creates its own device for a Private BLE Device phone, with the same identifier."""
+    from homeassistant.helpers import device_registry as dr
+
+    from custom_components.homepresence.discovery import build_setup, entity_info, scanner_areas
+
+    dev_reg, ent_reg = dr.async_get(hass), er.async_get(hass)
+    area = ar.async_get(hass).async_create("Stube")
+    key = ("private_ble_device", "not-a-real-key")
+
+    pble_entry = MockConfigEntry(domain="private_ble_device")
+    pble_entry.add_to_hass(hass)
+    pble_dev = dev_reg.async_get_or_create(config_entry_id=pble_entry.entry_id, identifiers={key})
+    tracker = ent_reg.async_get_or_create("device_tracker", "private_ble_device", "t1", device_id=pble_dev.id)
+
+    bermuda_entry = MockConfigEntry(domain="bermuda")
+    bermuda_entry.add_to_hass(hass)
+    bermuda_dev = dev_reg.async_get_or_create(
+        config_entry_id=bermuda_entry.entry_id, identifiers={key, ("bermuda", "x")}
+    )
+    room = ent_reg.async_get_or_create(
+        "sensor", "bermuda", "phone_area", suggested_object_id="phone_area", device_id=bermuda_dev.id
+    )
+    twin = ent_reg.async_get_or_create(
+        "device_tracker",
+        "bermuda",
+        "phone_tracker",
+        suggested_object_id="phone_bermuda_tracker",
+        device_id=bermuda_dev.id,
+    )
+    ent_reg.async_get_or_create("sensor", "bermuda", "other_area", suggested_object_id="other_area")  # another phone
+
+    shelly_entry = MockConfigEntry(domain="shelly")
+    shelly_entry.add_to_hass(hass)
+    shelly = dev_reg.async_get_or_create(config_entry_id=shelly_entry.entry_id, identifiers={("shelly", "s1")})
+    dev_reg.async_update_device(shelly.id, area_id=area.id)
+    MockConfigEntry(
+        domain="bluetooth",
+        unique_id="AA:BB:CC:00:00:01",
+        data={"source_device_id": shelly.id, "source_domain": "shelly"},
+    ).add_to_hass(hass)
+
+    hass.states.async_set("person.anna", "home", {"friendly_name": "Anna", "device_trackers": [tracker.entity_id]})
+    setup = build_setup(hass, {CONF_PERSONS: ["person.anna"]}, entity_info(hass))
+    anna = setup.persons[0]
+    assert anna.rooms == (room.entity_id,)
+    assert anna.linked == (twin.entity_id,)
+    assert scanner_areas(hass) == {"AA:BB:CC:00:00:01": area.id}

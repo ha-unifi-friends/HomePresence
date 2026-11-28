@@ -44,10 +44,15 @@ class Signal:
     area: str | None = None  # area_id of the entity (or its device)
     attrs: Mapping[str, Any] = field(default_factory=dict)
     updated: float | None = None  # last_updated (attributes too, e.g. a new GPS fix); None = same as changed
+    reported: float | None = None  # last_reported (also when nothing changed); None = same as updated
 
     @property
     def fresh_at(self) -> float:
         return self.updated if self.updated is not None else self.changed
+
+    @property
+    def reported_at(self) -> float:
+        return self.reported if self.reported is not None else self.fresh_at
 
     @property
     def available(self) -> bool:
@@ -81,6 +86,7 @@ class Person:
     faces: tuple[str, ...] = ()  # face names in Frigate
     lock_users: tuple[str, ...] = ()  # values of a lock's changed_by / user attribute
     plates: tuple[str, ...] = ()  # licence plates (or Frigate known-plate names) of the person's cars
+    linked: tuple[str, ...] = ()  # other trackers of the same phone (e.g. Bermuda's) – not the person's sources
 
     @property
     def sources(self) -> tuple[str, ...]:
@@ -114,6 +120,7 @@ class Setup:
     camera_areas: Mapping[str, str] = field(default_factory=dict)  # Frigate camera name → area_id
     home: tuple[float, float] | None = None  # latitude, longitude of zone.home
     ignored: frozenset[str] = frozenset()  # sensors that must not count for house and guests (noisy)
+    scanner_areas: Mapping[str, str] = field(default_factory=dict)  # Bluetooth scanner address (upper) → area_id
     timings: Timings = field(default_factory=Timings)
 
     def area_of_name(self, name: str) -> str | None:

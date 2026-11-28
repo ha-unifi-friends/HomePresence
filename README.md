@@ -53,6 +53,19 @@ the household is in, inside camera counts, guest Wi-Fi devices, activity while e
 Strangers are people on outside cameras without a known face, after a short grace period, not counting people who
 are just arriving. Details: [docs/CONCEPT.md](docs/CONCEPT.md).
 
+### Bluetooth: home and room
+1. **Private BLE Device** (core integration) with the iPhone's IRK gives a Bluetooth tracker – a reliable *home*
+   even when the phone drops Wi-Fi. Assign it under *Configure → Sources of a person*.
+2. **Bermuda** (Marketplace) adds the **room**. It picks up Private BLE Device phones by itself and creates its own
+   device for them; HomePresence finds that device's `sensor.…_area` through the shared device identifier – no
+   assignment needed.
+3. Without Bermuda, HomePresence takes the area of the **Bluetooth scanner that hears the phone best** (a Shelly or
+   ESPHome proxy with an area) – only while the tracker reported in the last 2 minutes, and with less certainty
+   (0.6 instead of 0.8), because Home Assistant switches to a nearer scanner only after a while.
+
+Bermuda's own tracker for the same phone is not counted as a second witness, and it is never suggested as "belongs
+to" the person.
+
 ### Auto patterns
 It learns – from facts only, as suggestions you accept or dismiss – which motion sensors fire while the house is
 empty (pets, robots), which unassigned Wi-Fi/Bluetooth device belongs to whom, and which devices never leave

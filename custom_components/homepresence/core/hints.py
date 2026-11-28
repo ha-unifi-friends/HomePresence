@@ -39,8 +39,8 @@ def hints(setup: Setup, signals: dict[str, Signal], dismissed: set[str], now: fl
             )
         for e in p.trackers:
             s = signals.get(e)
-            if s is not None and s.available and now - s.fresh_at > STALE_HINT_S:
-                hours = int((now - s.fresh_at) // 3600)
+            if s is not None and s.available and now - s.reported_at > STALE_HINT_S:
+                hours = int((now - s.reported_at) // 3600)
                 add(
                     Suggestion(
                         "stale_tracker", e, p.id, f"no update for {hours} h – counts less; remove if not carried"

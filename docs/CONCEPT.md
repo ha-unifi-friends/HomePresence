@@ -77,7 +77,8 @@ Eigene Entitäten werden nie zurückgelesen.
 Der erste passende Beleg gewinnt:
 
 1. **Raum** – Gesicht auf einer Innenkamera (≤ 2 min; eine Frigate-Zone, die wie ein Bereich heisst, geht vor) oder
-   Bermuda-Raumsensor → *dieser Bereich*.
+   Bermuda-Raumsensor → *dieser Bereich*. Ohne Raumsensor: der Bereich des Bluetooth-Scanners, der das Handy am
+   besten hört (nur wenn der Tracker in den letzten 2 min gemeldet hat; siehe «Bluetooth-Raum»).
 2. **Geht** – war drinnen, danach ging eine Eingangstür auf, seither nichts mehr im Raum, GPS schon weg, aber WLAN /
    Bluetooth hängen noch nach → `leaving` (höchstens 10 min, mit nachhängendem WLAN bis 30 min).
 3. **Drinnen** – WLAN oder Bluetooth daheim, oder mit eigenem Code aufgeschlossen → `home`.
@@ -130,6 +131,20 @@ ohne Meldung seit 12 h entscheidet nicht mehr mit (ein eingefrorenes MacBook hä
 **Gelernt, nicht nur geschätzt:** Die Tabelle ist der Start. Jede Quelle bekommt mit der Zeit ihr **eigenes**
 Verhältnis (§9, «Zuverlässigkeit»): ein iPhone, das nachts ständig das WLAN verliert, zählt mit «weg» bald fast
 nichts mehr; ein zuverlässiger Bluetooth-Tracker zählt mehr. So werden die Prozente pro Haushalt ehrlich.
+
+### Bluetooth-Raum
+
+| Baustein | liefert | Einrichtung |
+|---|---|---|
+| **Private BLE Device** (HA, mit IRK des iPhones) | Bluetooth-Tracker: verlässlich «daheim», auch ohne WLAN | IRK eintragen, Tracker unter *Quellen einer Person* zuordnen |
+| **Bermuda** (Marketplace) | `sensor.…_area` = Raum | nichts: Bermuda übernimmt Private-BLE-Geräte selbst und legt ein **eigenes Gerät mit derselben Kennung** (`private_ble_device`, IRK) an – HomePresence findet den Raumsensor über diese gemeinsame Kennung |
+| **ohne Bermuda** | Bereich des stärksten Scanners (`source` des Trackers → Bluetooth-Scanner → Gerät → Bereich) | Scanner (Shelly, ESPHome, Pi-Adapter) brauchen einen Bereich |
+
+Regeln: Bermuda geht vor (meldet Bermuda «kein Raum», wird der Scanner nicht ersatzweise genommen). Der Scanner zählt
+nur, wenn der Tracker in den letzten **120 s** gemeldet hat, und mit Raum-Sicherheit **0.6** statt 0.8 – Home Assistant
+wechselt erst bei deutlich stärkerem Signal den Scanner; beobachtet: ein iPhone blieb über 8 min am alten Scanner
+hängen, obwohl es längst im anderen Raum lag. Ein veralteter Raum ist schlimmer als keiner. Bermudas eigener Tracker
+für dasselbe Handy ist kein zweiter Zeuge (zählt einen Viertel) und wird nie als «gehört zu» vorgeschlagen.
 
 ## 7 · Frigate
 

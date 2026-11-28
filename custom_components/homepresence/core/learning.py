@@ -102,7 +102,8 @@ class Learner:
         settled = self._empty_since is not None and now - self._empty_since >= setup.timings.empty_settle
         self._learn_reliability(setup, signals, persons, now)
 
-        assigned = {e for p in setup.persons for e in p.trackers}
+        # trackers of a person, and trackers of the same phone (Bermuda's twin of a Private BLE Device)
+        assigned = {e for p in setup.persons for e in (*p.trackers, *p.linked)}
         for s in signals.values():
             if s.kind in (Kind.MOTION, Kind.PRESENCE) and s.on and s.changed > self._seen_change.get(s.entity_id, 0):
                 self._seen_change[s.entity_id] = s.changed

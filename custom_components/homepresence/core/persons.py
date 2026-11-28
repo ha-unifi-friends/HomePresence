@@ -58,6 +58,7 @@ LearnedLR = Callable[[str, Kind, bool], float | None]
 FAR_M = 5000.0
 FACT_AWAY_M = 2000.0
 GPS_INACCURATE_M = 100.0
+BLE_SOURCE_FRESH_S = 120.0  # the strongest scanner of a Bluetooth tracker places a person only this long
 ENTRY_SETTLE = 60.0  # door movements this soon after an entry belong to the entry, not to leaving
 STALE_DECISION_S = 12 * 3600.0  # a GPS tracker without update for longer does not decide any more
 FACT_FRESH_S = 2 * 3600.0  # "far away" is a fact for learning only with a recent fix
@@ -85,7 +86,7 @@ def tracker_factors(trackers: list[Signal], now: float) -> dict[str, float]:
     out: dict[str, float] = {}
     seen: set[Kind] = set()
     for s in trackers:  # freshest first
-        f = age_weight(max(0.0, now - s.fresh_at))
+        f = age_weight(max(0.0, now - s.reported_at))
         if s.kind in seen:
             f *= SECOND_SOURCE
         seen.add(s.kind)
@@ -142,11 +143,11 @@ class PersonLocator:
             res.evidence.append(f"{source}: {'home' if says_home else 'away'} ×{lr:.2g}{note}")
 
         trackers = [signals[e] for e in person.trackers if e in signals and signals[e].available]
-        trackers.sort(key=lambda s: s.fresh_at, reverse=True)  # freshest first
+        trackers.sort(key=lambda s: s.reported_at, reverse=True)  # freshest first
         factors = tracker_factors(trackers, now)
         gps_all = [s for s in trackers if s.kind is Kind.GPS]
         # decisions use live GPS trackers only; a laptop or old phone that stopped reporting must not decide
-        gps = [s for s in gps_all if now - s.fresh_at <= STALE_DECISION_S] or gps_all[:1]
+        gps = [s for s in gps_all if now - s.reported_at <= STALE_DECISION_S] or gps_all[:1]
         local = [s for s in trackers if s.kind in (Kind.ROUTER, Kind.BLE)]
         local_home = [s for s in local if s.state == "home"]
         gps_home = [s for s in gps if s.state == "home"]
@@ -203,6 +204,16 @@ class PersonLocator:
             area = s.attrs.get("area_id") or setup.area_of_name(s.state)
             if area and room is None:
                 room = (str(area), e, ROOM_SURE["room"])
+        # fallback without a room sensor: the area of the Bluetooth scanner that hears the phone best – only when
+        # fresh: Home Assistant keeps the old scanner until another one is clearly stronger (minutes late)
+        if room is None and not person.rooms:
+            for s in local:
+                if s.kind is not Kind.BLE or s.state != "home" or now - s.reported_at > BLE_SOURCE_FRESH_S:
+                    continue
+                area = setup.scanner_areas.get(str(s.attrs.get("source") or "").upper())
+                if area:
+                    room = (area, f"{s.entity_id}@scanner", ROOM_SURE["ble_source"])
+                    break
         if room:
             mem.last_area, mem.last_room_at = room[0], now
 
