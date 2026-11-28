@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0-beta.5
+- Trackers count less when their last update is old, and several trackers of the same kind no longer add up to 99 % (a frozen laptop tracker kept a person 'home' with full weight).
+- Set-up hints in the suggestions: sensors without an area, people with GPS only, trackers that stopped reporting.
+
 ## 0.3.0-beta.4
 - Domain is now homepresence (two other repositories already use home_presence). Remove HomePresence and set it up again; entity ids stay sensor.homepresence_…
 
