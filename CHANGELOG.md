@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0-beta.7
+- Guests: only sure signs count in the state (visitors, cameras, guest Wi-Fi, guest mode, activity while everybody is surely away). Presence in rooms nobody can explain is shown as 'possible' only.
+- Possible guests per floor: presence must last 5 minutes and no household member may be on that floor now or in the last 10 minutes.
+
 ## 0.3.0-beta.6
 - Bermuda: the room sensor of a Private BLE Device phone is found automatically (Bermuda creates its own device with the same identifier).
 - Without Bermuda: room from the Bluetooth scanner that hears the phone best – only while the tracker reported in the last 2 minutes.
