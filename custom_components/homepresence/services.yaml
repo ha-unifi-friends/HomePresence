@@ -4,7 +4,7 @@ accept_suggestion:
       required: true
       selector:
         select:
-          options: ["noisy", "stationary", "belongs_to"]
+          options: ["noisy", "stationary", "belongs_to", "no_area", "no_local_tracker", "stale_tracker"]
     entity_id:
       required: true
       selector:
@@ -18,7 +18,7 @@ dismiss_suggestion:
       required: true
       selector:
         select:
-          options: ["noisy", "stationary", "belongs_to"]
+          options: ["noisy", "stationary", "belongs_to", "no_area", "no_local_tracker", "stale_tracker"]
     entity_id:
       required: true
       selector:

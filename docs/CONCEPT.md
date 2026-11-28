@@ -122,6 +122,11 @@ wird auf 1–99 % begrenzt – nie «sicher».
   `arriving` = 75 % bei GPS daheim / Score des Gesichts bzw. Kennzeichens / 60–90 % je nach Entfernung ·
   `leaving` = 70 % · unbekannt = keine Zahl.
 
+**Alter und Doppelte:** Jeder Tracker zählt nach dem Alter seiner letzten Meldung: bis 6 h voll, dann abnehmend
+(24 h → halb, 72 h → ein Fünftel, danach ein Zehntel). Mehrere Tracker derselben Art (z. B. drei Companion-App-
+Geräte einer Person) sagen fast dasselbe – nur der frischeste zählt voll, jeder weitere einen Viertel. Ein GPS-Tracker
+ohne Meldung seit 12 h entscheidet nicht mehr mit (ein eingefrorenes MacBook hält niemanden «daheim»).
+
 **Gelernt, nicht nur geschätzt:** Die Tabelle ist der Start. Jede Quelle bekommt mit der Zeit ihr **eigenes**
 Verhältnis (§9, «Zuverlässigkeit»): ein iPhone, das nachts ständig das WLAN verliert, zählt mit «weg» bald fast
 nichts mehr; ein zuverlässiger Bluetooth-Tracker zählt mehr. So werden die Prozente pro Haushalt ehrlich.
@@ -195,6 +200,14 @@ Gelernt wird nur aus Fakten – nie aus den eigenen Schlüssen – und nur als *
 | **Gerät gehört zu …** | ein niemandem zugeordneter WLAN-/Bluetooth-Tracker kommt und geht ≥ 5× zusammen mit einer Person (≥ 80 % innerhalb 5 min) | «gehört zu Anna?» → wird Tracker der Person |
 | **Stationäres Gerät** | Tracker ist seit ≥ 14 Tagen ununterbrochen daheim | «kein Mensch (TV, Lautsprecher) – ignorieren?» |
 | **Zuverlässigkeit** | sobald ein *Fakt* zeigt, wo eine Person ist (Gesicht drinnen, eigener Code, Eintritt – oder GPS > 2 km weg), wird jede *andere* Quelle der Person geprüft: hat sie dasselbe gemeldet? (höchstens 1× pro 5 min und Quelle) | kein Vorschlag – ab 10 Fakten auf jeder Seite ersetzt das gelernte Verhältnis den Startwert der Prozent-Rechnung |
+
+**Einrichtungs-Hinweise** erscheinen in derselben Liste und lassen sich ebenso ablehnen:
+
+| Hinweis | Wann |
+|---|---|
+| `no_area` | Bewegungs-, Präsenz- oder Türsensor ohne Bereich – wird nicht genutzt |
+| `no_local_tracker` | Haushaltsmitglied nur mit GPS – WLAN-Tracker oder Private BLE Device (IRK) ergänzen |
+| `stale_tracker` | Tracker einer Person seit über 24 h ohne Meldung – zählt kaum noch; entfernen, wenn nicht dabei |
 
 Gespeichert wird wenig: Zähler, vier Zahlen pro Quelle und die letzten 30 Wechsel pro Gerät/Person
 (`.storage/homepresence.*`).

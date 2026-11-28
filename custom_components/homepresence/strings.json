@@ -130,7 +130,7 @@
       "fields": {
         "kind": {
           "name": "Kind",
-          "description": "noisy, stationary or belongs_to"
+          "description": "noisy, stationary, belongs_to – or a set-up hint: no_area, no_local_tracker, stale_tracker"
         },
         "entity_id": {
           "name": "Entity",
@@ -148,7 +148,7 @@
       "fields": {
         "kind": {
           "name": "Kind",
-          "description": "noisy, stationary or belongs_to"
+          "description": "noisy, stationary, belongs_to – or a set-up hint: no_area, no_local_tracker, stale_tracker"
         },
         "entity_id": {
           "name": "Entity",

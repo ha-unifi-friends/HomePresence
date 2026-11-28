@@ -56,7 +56,8 @@ are just arriving. Details: [docs/CONCEPT.md](docs/CONCEPT.md).
 ### Auto patterns
 It learns – from facts only, as suggestions you accept or dismiss – which motion sensors fire while the house is
 empty (pets, robots), which unassigned Wi-Fi/Bluetooth device belongs to whom, and which devices never leave
-(TV, speaker). Services: `homepresence.accept_suggestion`, `homepresence.dismiss_suggestion`.
+(TV, speaker). The same list shows set-up hints: sensors without an area, people with GPS only, trackers that
+stopped reporting. Services: `homepresence.accept_suggestion`, `homepresence.dismiss_suggestion`.
 
 ### Installation
 1. **Marketplace** (Home Assistant 2026.11+): *Settings → Marketplace → ⋮ → Add from a GitHub link* →

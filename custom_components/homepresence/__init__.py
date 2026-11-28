@@ -16,9 +16,12 @@ from .coordinator import PresenceConfigEntry, PresenceCoordinator
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
+SUGGESTION_KINDS = ["noisy", "belongs_to", "stationary", "no_area", "no_local_tracker", "stale_tracker"]
 SUGGESTION_SCHEMA = vol.Schema(
     {
-        vol.Required("kind"): vol.In(["noisy", "belongs_to", "stationary"]),
+        vol.Required("kind"): vol.In(
+            ["noisy", "belongs_to", "stationary", "no_area", "no_local_tracker", "stale_tracker"]
+        ),
         vol.Required("entity_id"): cv.entity_id,
         vol.Optional("person"): cv.string,
     }
@@ -34,7 +37,8 @@ async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
         coord = entry.runtime_data
         kind, eid, person = call.data["kind"], call.data["entity_id"], call.data.get("person")
         coord.engine.learner.dismiss(kind, eid, person)
-        if call.service == SERVICE_ACCEPT:
+        # set-up hints (no_area, no_local_tracker, stale_tracker) change nothing themselves: accepting = dismissing
+        if call.service == SERVICE_ACCEPT and kind in ("noisy", "stationary", "belongs_to"):
             options = dict(entry.options)
             if kind in ("noisy", "stationary"):
                 options[CONF_IGNORED] = sorted({*options.get(CONF_IGNORED, []), eid})

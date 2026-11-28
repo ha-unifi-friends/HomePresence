@@ -362,7 +362,7 @@ def test_noisy_sensor_is_suggested_and_then_ignored():
         t += 2000
         run(e, t, *away, sig("binary_sensor.katze", Kind.MOTION, "off", at=t - 1900, area="kueche"))
     r = run(e, t + 10, *away)
-    assert [(s.kind, s.entity_id) for s in r.suggestions] == [("noisy", "binary_sensor.katze")]
+    assert [(s.kind, s.entity_id) for s in r.suggestions if s.kind == "noisy"] == [("noisy", "binary_sensor.katze")]
 
 
 def test_device_belongs_to_person():
@@ -621,3 +621,78 @@ def test_reliability_is_learned_from_facts():
     e2 = Engine(setup())
     e2.learner.load(data)
     assert e2.learner.likelihood("device_tracker.anna_wifi", Kind.ROUTER, False) == lr_away
+
+
+# ------------------------------------------------------------------------------------ stale and duplicate trackers
+def test_frozen_second_tracker_counts_less():
+    """A laptop's Companion-App tracker that froze at a restart must not push the person to 99 %."""
+    p = Person("ss30", "SS", trackers=("device_tracker.phone", "device_tracker.macbook"))
+    e = Engine(setup(persons=(p,)))
+    now = 200_000.0
+    phone = Signal(
+        "device_tracker.phone", Kind.GPS, "home", 0, attrs={"latitude": 47.5, "longitude": 9.0}, updated=now - 600
+    )
+    mac = Signal(
+        "device_tracker.macbook",
+        Kind.GPS,
+        "home",
+        0,
+        attrs={"latitude": 47.5, "longitude": 9.0},
+        updated=now - 30 * 3600,
+    )
+    r = run(e, now, phone, mac).persons["ss30"]
+    assert r.state == HOME
+    assert r.probability < 93  # alone the phone gives 89 %; the frozen laptop adds only a little
+    assert any("macbook" in x and "weight" in x for x in r.evidence)
+
+
+def test_three_fresh_gps_trackers_are_not_three_witnesses():
+    p = Person("x", "X", trackers=("device_tracker.a", "device_tracker.b", "device_tracker.c"))
+    e = Engine(setup(persons=(p,)))
+    sigs = [
+        Signal(f"device_tracker.{n}", Kind.GPS, "home", 0, attrs={"latitude": 47.5, "longitude": 9.0}, updated=99.0)
+        for n in "abc"
+    ]
+    assert run(e, 100, *sigs).persons["x"].probability == 96  # 8 × 8^¼ × 8^¼ ≈ 23; without the rule 8³ = 512 → 99 %
+
+
+def test_stale_gps_far_away_does_not_decide_against_fresh_phone():
+    p = Person("x", "X", trackers=("device_tracker.phone", "device_tracker.old"))
+    e = Engine(setup(persons=(p,)))
+    now = 200_000.0
+    phone = Signal(
+        "device_tracker.phone",
+        Kind.GPS,
+        "not_home",
+        0,
+        attrs={"latitude": north(8000)[0], "longitude": 9.0},
+        updated=now - 60,
+    )
+    old = Signal(
+        "device_tracker.old", Kind.GPS, "home", 0, attrs={"latitude": 47.5, "longitude": 9.0}, updated=now - 40 * 3600
+    )
+    r = run(e, now, phone, old).persons["x"]
+    assert r.state == AWAY
+
+
+# ------------------------------------------------------------------------------------------ set-up hints
+def test_hints_for_missing_area_gps_only_and_stale_tracker():
+    p = Person("ss30", "SS", trackers=("device_tracker.phone", "device_tracker.macbook"))
+    e = Engine(setup(persons=(p,)))
+    now = 200_000.0
+    r = run(
+        e,
+        now,
+        Signal("device_tracker.phone", Kind.GPS, "home", 0, updated=now - 60),
+        Signal("device_tracker.macbook", Kind.GPS, "home", 0, updated=now - 30 * 3600),
+        sig("binary_sensor.bm_kuche_motion", Kind.MOTION, "off", at=0),  # no area
+        sig("binary_sensor.bw_stube", Kind.MOTION, "off", at=0, area="wohnzimmer"),
+    )
+    kinds = {(s.kind, s.entity_id) for s in r.suggestions}
+    assert ("no_area", "binary_sensor.bm_kuche_motion") in kinds
+    assert ("no_local_tracker", "person.ss30") in kinds
+    assert ("stale_tracker", "device_tracker.macbook") in kinds
+    assert not any(s.entity_id == "binary_sensor.bw_stube" for s in r.suggestions)
+    e.learner.dismiss("no_area", "binary_sensor.bm_kuche_motion")
+    r = run(e, now + 1, sig("binary_sensor.bm_kuche_motion", Kind.MOTION, "off", at=0))
+    assert not any(s.kind == "no_area" for s in r.suggestions)

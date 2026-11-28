@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .areas import evaluate_areas
 from .frigate import FrigateTracker
+from .hints import hints
 from .learning import Learner
 from .model import Kind, Result, Setup, Signal, StrangerResult
 from .patterns import guests, house, strangers
@@ -38,5 +39,5 @@ class Engine:
         res.house = house(setup, res.persons, res.areas, res.guests)
         others = guest_mode or bool(res.guests.visitors) or "guest_wifi" in res.guests.estimates
         self.learner.observe(setup, signals, res.persons, doors, others, now)
-        res.suggestions = self.learner.suggestions(setup, now)
+        res.suggestions = hints(setup, signals, self.learner.dismissed, now) + self.learner.suggestions(setup, now)
         return res

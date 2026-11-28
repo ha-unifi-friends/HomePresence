@@ -59,6 +59,38 @@ FAR_M = 5000.0
 FACT_AWAY_M = 2000.0
 GPS_INACCURATE_M = 100.0
 ENTRY_SETTLE = 60.0  # door movements this soon after an entry belong to the entry, not to leaving
+STALE_DECISION_S = 12 * 3600.0  # a GPS tracker without update for longer does not decide any more
+FACT_FRESH_S = 2 * 3600.0  # "far away" is a fact for learning only with a recent fix
+# age of the last update → weight of a tracker (1 = full, then linear between the points)
+AGE_WEIGHT = ((6 * 3600.0, 1.0), (24 * 3600.0, 0.5), (72 * 3600.0, 0.2))
+AGE_WEIGHT_MIN = 0.1
+SECOND_SOURCE = 0.25  # further trackers of the same kind mostly repeat the first – they count a quarter
+
+
+def age_weight(age_s: float) -> float:
+    """1 while fresh, then down to AGE_WEIGHT_MIN – an iPhone at home overnight still counts almost fully."""
+    prev_t, prev_w = AGE_WEIGHT[0]
+    if age_s <= prev_t:
+        return 1.0
+    for t, w in AGE_WEIGHT[1:]:
+        if age_s <= t:
+            return prev_w + (w - prev_w) * (age_s - prev_t) / (t - prev_t)
+        prev_t, prev_w = t, w
+    return AGE_WEIGHT_MIN
+
+
+def tracker_factors(trackers: list[Signal], now: float) -> dict[str, float]:
+    """Weight per tracker: its age, and only the freshest tracker of a kind counts fully (they are not independent:
+    three Companion-App trackers of one person say the same thing three times)."""
+    out: dict[str, float] = {}
+    seen: set[Kind] = set()
+    for s in trackers:  # freshest first
+        f = age_weight(max(0.0, now - s.fresh_at))
+        if s.kind in seen:
+            f *= SECOND_SOURCE
+        seen.add(s.kind)
+        out[s.entity_id] = f
+    return out
 
 
 def distance_m(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -102,23 +134,29 @@ class PersonLocator:
         facts_home: list[str] = []
         facts_away: list[str] = []
 
-        def weigh(source: str, kind: Kind | None, says_home: bool, default: float) -> None:
+        def weigh(source: str, kind: Kind | None, says_home: bool, default: float, factor: float = 1.0) -> None:
             lr = (learned(source, kind, says_home) if learned and kind else None) or default
+            lr = lr**factor  # factor < 1 pulls the ratio towards ×1 (= says nothing)
             lrs.append(lr)
-            res.evidence.append(f"{source}: {'home' if says_home else 'away'} ×{lr:.2g}")
+            note = f" (weight {factor:.0%})" if factor < 0.99 else ""
+            res.evidence.append(f"{source}: {'home' if says_home else 'away'} ×{lr:.2g}{note}")
 
         trackers = [signals[e] for e in person.trackers if e in signals and signals[e].available]
-        gps = [s for s in trackers if s.kind is Kind.GPS]
+        trackers.sort(key=lambda s: s.fresh_at, reverse=True)  # freshest first
+        factors = tracker_factors(trackers, now)
+        gps_all = [s for s in trackers if s.kind is Kind.GPS]
+        # decisions use live GPS trackers only; a laptop or old phone that stopped reporting must not decide
+        gps = [s for s in gps_all if now - s.fresh_at <= STALE_DECISION_S] or gps_all[:1]
         local = [s for s in trackers if s.kind in (Kind.ROUTER, Kind.BLE)]
         local_home = [s for s in local if s.state == "home"]
         gps_home = [s for s in gps if s.state == "home"]
         zone = next((s.state for s in gps if s.state not in ("home", "not_home")), None)
         for s in local:
-            weigh(s.entity_id, s.kind, s.state == "home", LR_DEFAULT[(s.kind, s.state == "home")])
+            weigh(s.entity_id, s.kind, s.state == "home", LR_DEFAULT[(s.kind, s.state == "home")], factors[s.entity_id])
 
         # --- GPS distance and weight -------------------------------------------------------------------------
         dist = None
-        for s in gps:
+        for s in gps_all:
             lat, lon = s.attrs.get("latitude"), s.attrs.get("longitude")
             d = None
             if setup.home and isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
@@ -127,10 +165,18 @@ class PersonLocator:
             acc = s.attrs.get("gps_accuracy")
             if s.state == "home":
                 inaccurate = isinstance(acc, (int, float)) and acc > GPS_INACCURATE_M
-                weigh(s.entity_id, Kind.GPS, True, LR_GPS_INACCURATE if inaccurate else LR_DEFAULT[(Kind.GPS, True)])
+                lr = LR_GPS_INACCURATE if inaccurate else LR_DEFAULT[(Kind.GPS, True)]
+                weigh(s.entity_id, Kind.GPS, True, lr, factors[s.entity_id])
             else:
-                weigh(s.entity_id, Kind.GPS, False, LR_GPS_FAR if d and d > FAR_M else LR_DEFAULT[(Kind.GPS, False)])
-                if d is not None and d > FACT_AWAY_M and not (isinstance(acc, (int, float)) and acc > d / 4):
+                lr = LR_GPS_FAR if d and d > FAR_M else LR_DEFAULT[(Kind.GPS, False)]
+                weigh(s.entity_id, Kind.GPS, False, lr, factors[s.entity_id])
+                fresh_fix = now - s.fresh_at <= FACT_FRESH_S
+                if (
+                    fresh_fix
+                    and d is not None
+                    and d > FACT_AWAY_M
+                    and not (isinstance(acc, (int, float)) and acc > d / 4)
+                ):
                     facts_away.append(s.entity_id)
 
         # --- room evidence -----------------------------------------------------------------------------------

@@ -130,7 +130,7 @@
       "fields": {
         "kind": {
           "name": "Art",
-          "description": "noisy, stationary or belongs_to"
+          "description": "noisy, stationary, belongs_to – oder ein Einrichtungs-Hinweis: no_area, no_local_tracker, stale_tracker"
         },
         "entity_id": {
           "name": "Entität",
@@ -148,7 +148,7 @@
       "fields": {
         "kind": {
           "name": "Art",
-          "description": "noisy, stationary or belongs_to"
+          "description": "noisy, stationary, belongs_to – oder ein Einrichtungs-Hinweis: no_area, no_local_tracker, stale_tracker"
         },
         "entity_id": {
           "name": "Entität",
