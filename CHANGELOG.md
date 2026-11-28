@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-beta.6
+- Bermuda: the room sensor of a Private BLE Device phone is found automatically (Bermuda creates its own device with the same identifier).
+- Without Bermuda: room from the Bluetooth scanner that hears the phone best – only while the tracker reported in the last 2 minutes.
+- Bermuda's own tracker for the same phone is not a second witness and is never suggested as belonging to the person.
+
 ## 0.3.0-beta.5
 - Trackers count less when their last update is old, and several trackers of the same kind no longer add up to 99 % (a frozen laptop tracker kept a person 'home' with full weight).
 - Set-up hints in the suggestions: sensors without an area, people with GPS only, trackers that stopped reporting.
