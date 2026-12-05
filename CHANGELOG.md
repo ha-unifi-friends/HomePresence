@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0-beta.9
+- UniFi Protect: 'person detected' of each camera counts as a person in the camera's area (recognised by its translation key, not the entity id), held for 60 s after Protect ends its event or reconnects.
+- UniFi Protect: the doorbell ring sensor is no longer taken for presence.
+- UniFi Protect licence plates from the vehicle event: own plate (OCR alternatives from 85 %, O/0 and I/1, one character off) means arriving for 5 min; the event time counts, not a restart.
+- Nuki keypad over Nuki's own MQTT: an unlock with a code or an assigned fingerprint names the person – add the code id (or lock id:code id) to the person's lock users.
+- Each area occupancy sensor is put into its area once, so area_entities() finds it (e.g. all lights off except where somebody is).
+- Set-up hint for cameras without an area; licence plates no longer appear in reasons.
+
 ## 0.3.0-beta.8
 - Why? Every entity has a reason attribute with the sources and their age; areas say when a motion hold ends.
 - Every change is written to the logbook with its reason.
