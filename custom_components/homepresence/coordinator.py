@@ -1,4 +1,4 @@
-"""Runs the core: on every relevant state change (debounced), on a timer, and on Frigate MQTT events.
+"""Runs the core: on every relevant state change (debounced), on a timer, on Frigate and Nuki MQTT events.
 
 If an evaluation fails, the coordinator marks the update as failed and **every entity becomes unavailable** – no
 value is ever left standing that nobody checks any more. Unloading the integration does the same.
@@ -24,6 +24,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from . import repairs
 from .const import CONF_FRIGATE_PREFIX, CONF_GUEST_WIFI, DEFAULT_FRIGATE_PREFIX, DOMAIN, SAVE_DELAY, UPDATE_INTERVAL
 from .core import Engine, Result
+from .core.nuki import TOPIC_SUFFIX as NUKI_EVENT
 from .discovery import DOMAINS, EntityInfo, build_setup, entity_info, snapshot
 from .explain import EVENT_CHANGE, changes
 
@@ -151,6 +152,19 @@ class PresenceCoordinator(DataUpdateCoordinator[Result]):
             self._unsubs.append(await mqtt.async_subscribe(self.hass, f"{prefix}/tracked_object_update", handler(True)))
         except Exception as err:  # noqa: BLE001 – MQTT is optional
             LOGGER.warning("Could not subscribe to Frigate events: %s", err)
+
+        @callback
+        def on_nuki(msg: Any) -> None:
+            """Nuki's own MQTT: who unlocked with the keypad (not retained, so only live)."""
+            parts = str(msg.topic).split("/")
+            payload = msg.payload.decode() if isinstance(msg.payload, bytes) else str(msg.payload)
+            if len(parts) >= 3 and self.engine.nuki.handle(parts[-2], payload, time.time()):
+                self.hass.async_create_task(self.async_request_refresh(), eager_start=True)
+
+        try:
+            self._unsubs.append(await mqtt.async_subscribe(self.hass, f"nuki/+/{NUKI_EVENT}", on_nuki))
+        except Exception as err:  # noqa: BLE001 – MQTT is optional
+            LOGGER.warning("Could not subscribe to Nuki lock events: %s", err)
 
     # ------------------------------------------------------------------------------------------- update
     async def _async_update_data(self) -> Result:

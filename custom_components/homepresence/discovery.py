@@ -156,6 +156,12 @@ def build_setup(hass: HomeAssistant, options: dict[str, Any], info: dict[str, En
         for eid, i in info.items()
         if eid.startswith("camera.") and i.platform == "frigate" and i.area
     }
+    # Nuki over MQTT: lock entity unique id "<lock id>_lock" – only to name the lock in reasons
+    lock_names = {
+        e.unique_id.removesuffix("_lock").upper(): e.entity_id
+        for e in er.async_get(hass).entities.values()
+        if e.domain == "lock" and e.platform == "mqtt" and e.unique_id.endswith("_lock")
+    }
     zone = hass.states.get("zone.home")
     lat = zone.attributes.get("latitude") if zone else hass.config.latitude
     lon = zone.attributes.get("longitude") if zone else hass.config.longitude
@@ -166,6 +172,7 @@ def build_setup(hass: HomeAssistant, options: dict[str, Any], info: dict[str, En
         outside_zones=frozenset(options.get(CONF_OUTSIDE_ZONES) or ()),
         entrances=frozenset(options.get(CONF_ENTRANCES) or ()),
         camera_areas=cameras,
+        lock_names=lock_names,
         home=(float(lat), float(lon)) if lat is not None and lon is not None else None,
         ignored=frozenset(options.get(CONF_IGNORED) or ()),
         scanner_areas=scanner_areas(hass),

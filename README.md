@@ -51,8 +51,13 @@ outside → *arriving*; then an entrance door → *home*. Faces Frigate knows th
 **UniFi Protect** (no set-up): *person detected* of each camera counts as one person in the camera's area (the
 device's area) – held for 60 s after Protect ends its event or drops out for a moment, so an area does not flicker.
 The doorbell's ring sensor is not presence. Licence plates come from the camera's *vehicle* event: own plate (OCR
-alternatives and O/0, I/1 mix-ups included) → *arriving*, for 5 min after the event. Protect gives no face names to
+alternatives with ≥ 85 % confidence, O/0 and I/1 mix-ups, and one character off included) → *arriving*, for 5 min
+after the event. Protect gives no face names to
 Home Assistant, so faces do not identify anybody here. A camera without an area shows up as a set-up hint.
+
+**Nuki keypad** (Nuki's own MQTT, no set-up): an unlock with a code or an assigned fingerprint names the person –
+add the code id (or `lock id:code id`) to the person's *lock users*. Set Nuki's door sensor to *Show as → Door* so it
+counts as an entrance.
 
 **Areas in automations:** each area sensor is put into its area when it is created, so `area_entities('kitchen')`
 contains it – e.g. *all lights off except where somebody is*. Move or remove it and that choice stays.
@@ -121,6 +126,8 @@ wie *Gäste im Haus* und *Fremde in der Nähe*. Lokal, erklärbar, ohne Cloud.
 - **Frigate:** Personen pro Kamera/Zone, Gesichter mit Score, Kennzeichen (eigenes Auto → kommt heim), Fremde draussen.
 - **UniFi Protect:** «Person erkannt» pro Kamera (mit 60 s Haltezeit), Kennzeichen aus dem Fahrzeug-Event (eigenes Auto
   → kommt heim). Ohne Einrichtung; Kameras brauchen einen Bereich.
+- **Nuki-Keypad** (eigenes MQTT von Nuki): Code oder zugeordneter Finger nennt die Person – Code-ID (oder
+  `Schloss-ID:Code-ID`) bei den *Schloss-Benutzern* der Person eintragen. Den Türsensor auf «Anzeigen als → Tür» stellen.
 - **Bereiche in Automationen:** jeder Bereichssensor liegt in seinem Bereich – z. B. «alle Lichter aus, ausser wo jemand ist».
 - **Muster:** Gäste (mindestens N, mit Namen, wenn bekannt), Fremde draussen, Haus belegt/leer, jeder Bereich belegt.
 - **Auto-Muster:** lernt laute Sensoren, Gerät → Person und stationäre Geräte – nur als Vorschlag.

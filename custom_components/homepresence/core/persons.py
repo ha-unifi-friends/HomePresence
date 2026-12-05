@@ -41,6 +41,7 @@ from .model import (
     TrackedObject,
     ago,
 )
+from .nuki import lock_user_match
 from .probability import (
     LR_DEFAULT,
     LR_GPS_FAR,
@@ -256,7 +257,7 @@ class PersonLocator:
                 if s.kind is Kind.LOCK
                 and s.on
                 and now - s.changed <= t.lock_ttl
-                and str(s.attrs.get("changed_by") or s.attrs.get("user") or "") in person.lock_users
+                and lock_user_match(str(s.attrs.get("changed_by") or s.attrs.get("user") or ""), person.lock_users)
             ),
             None,
         )
@@ -442,7 +443,22 @@ def _norm(plate: str) -> str:
     return "".join(ch for ch in plate.upper() if ch.isalnum()).translate(_LOOKALIKE)
 
 
+def _one_edit(a: str, b: str) -> bool:
+    """a and b differ by at most one inserted, removed or replaced character."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    return a[i + (len(a) == len(b)) :] == b[i + 1 :]
+
+
 def _plate_match(seen: tuple[str, ...], mine: tuple[str, ...]) -> bool:
-    """Any reading of the plate (OCR alternatives included) equals one of the person's plates or plate names."""
-    readings = {_norm(x) for x in seen if x}
-    return any(_norm(p) in readings for p in mine)
+    """Any reading of the plate (OCR alternatives included) equals one of the person's plates or plate names; the
+    plate as read (the first reading) may also be one character off, for plates of 6 characters or more."""
+    readings = [_norm(x) for x in seen if x]
+    if not readings:
+        return False
+    return any(p in readings or (len(p) >= 6 and _one_edit(p, readings[0])) for p in map(_norm, mine))

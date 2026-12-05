@@ -20,7 +20,7 @@ from typing import Any
 
 from .model import Kind, Signal, TrackedObject
 
-CANDIDATE_MIN = 0.6  # OCR alternatives with at least this confidence (0–1) may match a plate
+CANDIDATE_MIN = 0.85  # OCR alternatives with at least this confidence (0–1) may match a plate
 
 
 @dataclass(slots=True)

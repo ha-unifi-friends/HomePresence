@@ -262,3 +262,24 @@ async def test_unifi_protect_person_detected_by_translation_key(hass: HomeAssist
     occ = next(e.entity_id for e in ent.entities.values() if e.unique_id.endswith(f"_area_{area.id}"))
     assert hass.states.get(occ).state == "on"
     assert hass.states.get(occ).attributes["sources"] == [cam.entity_id]
+
+
+async def test_nuki_keypad_over_mqtt(hass: HomeAssistant, mqtt_mock) -> None:
+    from pytest_homeassistant_custom_component.common import async_fire_mqtt_message  # noqa: PLC0415
+
+    from custom_components.homepresence.const import CONF_PEOPLE  # noqa: PLC0415
+
+    hass.states.async_set("device_tracker.anna_wifi", "not_home", {"source_type": "router"})
+    options = {**OPTIONS, CONF_PEOPLE: {"person.anna": {"lock_users": ["7"]}}}
+    entry = await _setup(hass, options)
+    hass.states.async_set("device_tracker.anna_wifi", "not_home", {"source_type": "router"})
+    await entry.runtime_data.async_refresh()
+    ent = er.async_get(hass)
+    anna = next(e.entity_id for e in ent.entities.values() if e.unique_id.endswith("_person_anna"))
+    assert hass.states.get(anna).state == "away"
+
+    async_fire_mqtt_message(hass, "nuki/3A1B/lockActionEvent", "1,0,42,7,2")
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=2))
+    await hass.async_block_till_done()
+    assert hass.states.get(anna).state == "home"

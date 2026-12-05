@@ -65,6 +65,7 @@ Was bleibt: lokal, keine Cloud, keine Fremdbibliotheken, jeder Wert mit **Gründ
 | Präsenz | `binary_sensor`, `occupancy`/`presence` (mmWave) | Bereich belegt, **Gästezählung** |
 | Tür | `binary_sensor`, `door`/`garage_door`/`opening` | Eintritt bestätigt, *leaving* |
 | Schloss | `lock` mit `changed_by` | Eintritt einer bestimmten Person |
+| Schloss | Nuki über MQTT: `nuki/+/lockActionEvent` mit Code-ID (Code oder Fingerabdruck am Keypad) | Eintritt einer bestimmten Person |
 | Kamera | Frigate `sensor.*_person_count`, `binary_sensor.*_person_occupancy` (Kamera oder Zone) | Personen pro Bereich |
 | Kamera | UniFi Protect `binary_sensor.*_person_detected` (erkannt am `translation_key`, nicht an der Entity-ID) | mindestens 1 Person im Bereich der Kamera, 60 s Haltezeit |
 | Kennzeichen | UniFi Protect `event.*_vehicle` (`license_plate`, OCR-Alternativen) | eigenes Auto → *arriving* |
@@ -197,12 +198,34 @@ wurde: ein «aus» nach einem Neustart zählt nie.
 
 **Kennzeichen:** Zeit = Zeitstempel des Events (der Zustand), nicht `last_changed` – nach einem Neustart wäre das
 sonst «gerade eben». Verglichen werden `license_plate`, `attributes.matchedName` und OCR-Alternativen aus
-`attributes.topKCandidate` mit mindestens 60 % Konfidenz; O/Q gelten als 0, I als 1. Wahrscheinlichkeit von
+`attributes.topKCandidate` mit mindestens 85 % Konfidenz; O/Q gelten als 0, I als 1. Das gelesene Kennzeichen selbst
+darf um **ein** Zeichen abweichen (eines mehr, weniger oder anders – ab 6 Zeichen), die Alternativen müssen genau
+passen. Dasselbe Auto auf zwei Kameras kurz nacheinander ist einfach zweimal derselbe Hinweis. Wahrscheinlichkeit von
 `arriving` = `confidence` des Events. Das Kennzeichen erscheint in keinem Grund, Log oder in der Diagnose.
 
 **Grenzen:** Protect zählt keine Personen (nur ja/nein) – Gäste und Fremde sind damit «mindestens 1 pro Kamera».
 Gesichtsnamen gibt Protect nicht an Home Assistant weiter; *wer* jemand ist, sagen weiterhin Handys (WLAN,
 Bluetooth) und das eigene Kennzeichen. Eine Kamera ohne Bereich wird nicht benutzt und erscheint als Hinweis.
+
+## 7c · Nuki-Keypad (Code oder Fingerabdruck)
+
+Über die eigene MQTT-Schnittstelle der Nuki-Schlösser (wenn die MQTT-Integration läuft, ohne Einrichtung). Das Schloss
+in Home Assistant hat **kein** `changed_by`; wer geöffnet hat, kommt nur live (nicht retained) auf
+`nuki/<schloss-id>/lockActionEvent` als `<aktion>,<auslöser>,<auth-id>,<code-id>,<art>`:
+
+| Meldung | wird zu |
+|---|---|
+| Öffnen (Aktion 1, 3 oder 5) mit Code-ID ≠ 0 | Schloss-Signal mit `changed_by = <schloss-id>:<code-id>` → «mit eigenem Code aufgeschlossen» (× 15, `home`, Fakt fürs Lernen) während `lock_ttl` (3 min) |
+| Finger ohne Zuordnung (Code-ID 0) | nichts – wer es war, sagen Handy, Kennzeichen oder Kamera |
+| Knopf am Schloss, Auto-Lock, Abschliessen | nichts |
+
+**Zuordnung pro Person** unter *Schloss-Benutzer*: `7` (Code-ID 7 an jedem Schloss) oder `3A1B:7` (nur an diesem
+Schloss – Code-IDs gelten je Schloss). `<auth-id>` ist das Keypad, nicht die Person. Code-IDs bleiben im Arbeitsspeicher
+und in den Optionen; in der Diagnose erscheinen sie nicht. Im Grund steht das Schloss mit Art, z. B.
+«lock.haustuer (fingerprint)».
+
+**Türsensor:** Nukis `binary_sensor.<schloss>_door_sensor` kommt ohne Geräteklasse und wird darum nicht als Tür
+erkannt. In Home Assistant «Anzeigen als → Tür» wählen – dann zählt er als Eingangstür (Eintreten, Verlassen).
 
 ## 8 · Muster
 

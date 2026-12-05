@@ -997,23 +997,24 @@ def test_protect_plate_of_own_car_is_arriving():
     assert r.persons["ben"].state == AWAY  # older than plate_ttl
 
 
-def test_protect_plate_from_ocr_alternative():
-    e = Engine(setup())
+def test_protect_plate_from_ocr_alternative_and_one_character_off():
     far = gps("device_tracker.ben_gps", "not_home", ll=north(3000))
-    run(e, 1000, far)
-    alt = {
-        "attributes": {
-            "topKCandidate": [{"name": "TG1234S6", "confidence": 0.9}, {"name": "TG123456", "confidence": 0.7}]
-        }
-    }
-    assert run(e, 1010, far, protect_vehicle(1005, plate="TG1234S6", **alt)).persons["ben"].state == ARRIVING
-    e = Engine(setup())
-    run(e, 1000, far)
-    low = {"attributes": {"topKCandidate": [{"name": "TG123456", "confidence": 0.3}]}}
-    assert run(e, 1010, far, protect_vehicle(1005, plate="TG1234S6", **low)).persons["ben"].state == AWAY
-    e = Engine(setup())
-    run(e, 1000, far)
-    assert run(e, 1010, far, protect_vehicle(1005, plate="TGI23456")).persons["ben"].state == ARRIVING  # I ↔ 1
+
+    def state(plate, **extra):
+        e = Engine(setup())
+        run(e, 1000, far)
+        return run(e, 1010, far, protect_vehicle(1005, plate=plate, **extra)).persons["ben"].state
+
+    def top(name, confidence):
+        return {"attributes": {"topKCandidate": [{"name": name, "confidence": confidence}]}}
+
+    assert state("TG1234S6") == ARRIVING  # one character off (S for 5)
+    assert state("TG1234567") == ARRIVING  # one extra character
+    assert state("TGI23456") == ARRIVING  # I and 1 look alike
+    assert state("TG7234S6") == AWAY  # two characters off
+    assert state("TG7234S6", **top("TG123456", 0.9)) == ARRIVING  # a sure OCR alternative
+    assert state("TG7234S6", **top("TG123456", 0.7)) == AWAY  # an unsure one
+    assert state("TG7234S6", **top("TG123457", 0.9)) == AWAY  # alternatives must match exactly
 
 
 def test_protect_plate_after_restart_uses_the_event_time():
@@ -1030,3 +1031,28 @@ def test_hint_for_camera_without_area():
     hinted = {s.entity_id for s in r.suggestions if s.kind == "no_area"}
     assert "binary_sensor.cam_person_detected" in hinted
     assert "sensor.garten_person_count" not in hinted  # Frigate zone counter named like an area
+
+
+# ------------------------------------------------------------------------------------------ Nuki keypad
+def test_nuki_finger_with_code_id_is_home_and_expires():
+    nora = Person("nora", "Nora", trackers=("device_tracker.nora_gps",), lock_users=("7",))
+    e = Engine(setup(persons=(nora,), lock_names={"3A1B": "lock.haustuer"}))
+    far = gps("device_tracker.nora_gps", "not_home", ll=north(3000))
+    run(e, 1000, far)
+    assert not e.nuki.handle("3a1b", "2,6,0,0,0", 1001)  # auto lock: nobody
+    assert not e.nuki.handle("3a1b", "1,0,42,0,2", 1001)  # finger not assigned: nobody known
+    assert e.nuki.handle("3a1b", "1,0,42,7,2", 1002)
+    r = run(e, 1003, far)
+    assert r.persons["nora"].state == HOME
+    assert "lock.haustuer (fingerprint)" in r.persons["nora"].reason
+    assert run(e, 1002 + 200, far).persons["nora"].state == AWAY  # older than lock_ttl, GPS still away
+
+
+def test_nuki_code_id_for_one_lock_only():
+    nora = Person("nora", "Nora", trackers=("device_tracker.nora_gps",), lock_users=("3A1B:7",))
+    far = gps("device_tracker.nora_gps", "not_home", ll=north(3000))
+    e = Engine(setup(persons=(nora,)))
+    e.nuki.handle("99ff", "1,0,42,7,1", 1000)  # code 7 of another lock is somebody else
+    assert run(e, 1001, far).persons["nora"].state == AWAY
+    e.nuki.handle("3a1b", "3,0,42,7,1", 1002)  # unlatch with the PIN on the right lock
+    assert run(e, 1003, far).persons["nora"].state == HOME

@@ -7,6 +7,7 @@ from .frigate import FrigateTracker
 from .hints import hints
 from .learning import Learner
 from .model import Kind, Result, Setup, Signal, StrangerResult
+from .nuki import NukiEvents
 from .patterns import guests, house, strangers
 from .persons import PersonLocator
 from .protect import DetectionHold, plate_objects
@@ -19,6 +20,7 @@ class Engine:
         self.learner = Learner()
         self.frigate = FrigateTracker()
         self.detections = DetectionHold()
+        self.nuki = NukiEvents()
         self._strangers: StrangerResult | None = None
 
     def entrances(self, signals: dict[str, Signal]) -> list[Signal]:
@@ -30,6 +32,7 @@ class Engine:
     def evaluate(self, signals: dict[str, Signal], now: float, guest_mode: bool = False) -> Result:
         setup = self.setup
         signals = self.detections.apply(signals, now, setup.timings.detection_hold)
+        signals = {**signals, **self.nuki.signals(now, setup.timings.lock_ttl, setup.lock_names)}
         tracked = self.frigate.active(now) + plate_objects(signals, now, setup.timings.plate_ttl)
         doors = self.entrances(signals)
         res = Result(at=now)

@@ -66,7 +66,7 @@
           "trackers": "Zusätzliche Tracker",
           "rooms": "Raumsensoren",
           "faces": "Gesichter in Frigate",
-          "lock_users": "Schloss-Benutzer (changed_by)",
+          "lock_users": "Schloss-Benutzer (changed_by; Nuki-Keypad: Code-ID oder Schloss-ID:Code-ID)",
           "plates": "Kennzeichen (Frigate oder UniFi Protect; oder Namen bekannter Kennzeichen in Frigate)"
         }
       }

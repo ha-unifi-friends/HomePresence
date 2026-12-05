@@ -139,6 +139,7 @@ class Setup:
     outside_zones: frozenset[str] = frozenset()  # Frigate zones that are outside
     entrances: frozenset[str] = frozenset()  # door entities that lead outside; empty = every door inside
     camera_areas: Mapping[str, str] = field(default_factory=dict)  # Frigate camera name → area_id
+    lock_names: Mapping[str, str] = field(default_factory=dict)  # Nuki lock id (upper) → HA lock entity id
     home: tuple[float, float] | None = None  # latitude, longitude of zone.home
     ignored: frozenset[str] = frozenset()  # sensors that must not count for house and guests (noisy)
     scanner_areas: Mapping[str, str] = field(default_factory=dict)  # Bluetooth scanner address (upper) → area_id
