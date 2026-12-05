@@ -24,24 +24,25 @@ from .const import (
 )
 from .core import Kind, Person, Setup, Signal, classify
 
-DOMAINS = ("device_tracker", "binary_sensor", "sensor", "lock")
+DOMAINS = ("device_tracker", "binary_sensor", "sensor", "lock", "event")
 
 
 @dataclass(slots=True, frozen=True)
 class EntityInfo:
     platform: str | None
     area: str | None
+    key: str | None = None  # translation_key – names the entity's role independent of language and entity id
 
 
 def entity_info(hass: HomeAssistant) -> dict[str, EntityInfo]:
-    """Platform and area (own area, else the device's area) of every registered entity."""
+    """Platform, area (own area, else the device's area) and translation key of every registered entity."""
     ent_reg, dev_reg = er.async_get(hass), dr.async_get(hass)
     out: dict[str, EntityInfo] = {}
     for e in ent_reg.entities.values():
         area = e.area_id
         if area is None and e.device_id and (dev := dev_reg.async_get(e.device_id)):
             area = dev.area_id
-        out[e.entity_id] = EntityInfo(e.platform, area)
+        out[e.entity_id] = EntityInfo(e.platform, area, e.translation_key)
     return out
 
 
@@ -184,6 +185,7 @@ def to_signal(state: State, info: EntityInfo | None, guest_wifi: frozenset[str])
             device_class=state.attributes.get("device_class"),
             platform=info.platform if info else None,
             attrs=state.attributes,
+            key=info.key if info else None,
         )
     if kind is None:
         return None

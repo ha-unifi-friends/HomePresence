@@ -10,7 +10,7 @@
     "step": {
       "user": {
         "title": "HomePresence",
-        "description": "Wer hier wohnt und was aussen liegt. Tracker, Raumsensoren (Bermuda), Bewegungs-, Präsenz- und Türsensoren sowie Frigate-Kameras werden über ihre Bereiche automatisch gefunden.",
+        "description": "Wer hier wohnt und was aussen liegt. Tracker, Raumsensoren (Bermuda), Bewegungs-, Präsenz- und Türsensoren sowie Kameras (Frigate, UniFi Protect) werden über ihre Bereiche automatisch gefunden.",
         "data": {
           "persons": "Haushalt",
           "visitors": "Regelmässiger Besuch",
@@ -67,7 +67,7 @@
           "rooms": "Raumsensoren",
           "faces": "Gesichter in Frigate",
           "lock_users": "Schloss-Benutzer (changed_by)",
-          "plates": "Kennzeichen (oder Namen bekannter Kennzeichen in Frigate)"
+          "plates": "Kennzeichen (Frigate oder UniFi Protect; oder Namen bekannter Kennzeichen in Frigate)"
         }
       }
     }

@@ -23,7 +23,8 @@ class Kind(StrEnum):
     PRESENCE = "presence"  # binary_sensor occupancy / presence (mmWave – steady while somebody is there)
     DOOR = "door"  # binary_sensor door / garage_door / opening
     LOCK = "lock"  # lock (state + changed_by)
-    CAMERA = "camera"  # person count of a camera or camera zone (Frigate sensor.*_person_count)
+    CAMERA = "camera"  # person count of a camera or zone (Frigate), or "person detected" on/off (UniFi Protect)
+    PLATE = "plate"  # vehicle event with a recognised licence plate (UniFi Protect event.*_vehicle)
     GUEST_DEVICES = "guest_devices"  # number of clients on a guest Wi-Fi (UniFi WLAN client sensor)
 
 
@@ -123,6 +124,7 @@ class Timings:
     approach_radius_m: float = 1000  # closer than this and getting closer = arriving
     approach_step_m: float = 50  # minimum progress between two GPS fixes to count as approaching
     stranger_grace: float = 10  # Frigate needs a moment to recognise a face
+    detection_hold: float = 60  # a camera's "person detected" counts this long after it ends (or drops out)
     plate_ttl: float = 300  # a recognised licence plate means "arriving" for this long
     entered_hold: float = 600  # after a confirmed entry, home is kept this long without other sources
     memory_hold: float = 7200  # a person without trackers stays "home" this long after the last fact
@@ -199,6 +201,7 @@ class TrackedObject:
     plate: str | None  # recognised plate or known-plate name (cars)
     first_seen: float
     last_seen: float
+    candidates: tuple[str, ...] = ()  # further readings of the plate (OCR alternatives)
 
 
 # ------------------------------------------------------------------------------------------------- results

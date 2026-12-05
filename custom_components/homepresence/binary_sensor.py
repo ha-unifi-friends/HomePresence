@@ -6,6 +6,8 @@ from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import PresenceConfigEntry, PresenceCoordinator
@@ -80,6 +82,17 @@ class AreaOccupied(PresenceEntity, BinarySensorEntity):
         super().__init__(coordinator, f"area_{aid}")
         self._aid = aid
         self._attr_translation_placeholders = {"area": name}
+
+    async def async_added_to_hass(self) -> None:
+        """Put the sensor into its own area – once, so `area_entities()`, area targets and the area page see it.
+        If the user moves or removes it later, that choice stays."""
+        await super().async_added_to_hass()
+        c, entry = self.coordinator, self.registry_entry
+        if entry is None or self._aid in c.areas_assigned or ar.async_get(self.hass).async_get_area(self._aid) is None:
+            return
+        c.areas_assigned.add(self._aid)
+        if entry.area_id is None:
+            er.async_get(self.hass).async_update_entity(self.entity_id, area_id=self._aid)
 
     @property
     def is_on(self) -> bool:

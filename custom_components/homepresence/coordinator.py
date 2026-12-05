@@ -49,6 +49,7 @@ class PresenceCoordinator(DataUpdateCoordinator[Result]):
         self.info: dict[str, EntityInfo] = {}
         self.engine = Engine(build_setup(hass, self.options, {}))
         self.guest_mode = False
+        self.areas_assigned: set[str] = set()  # areas whose occupancy sensor was put into its area once
         self._relevant: set[str] = set()
         self._unsubs: list[CALLBACK_TYPE] = []
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
@@ -59,6 +60,7 @@ class PresenceCoordinator(DataUpdateCoordinator[Result]):
         data = await self._store.async_load() or {}
         self.engine.learner.load(data.get("learning"))
         self.engine.locator.load(data.get("persons") or {})
+        self.areas_assigned = set(data.get("areas_assigned") or ())
         self._rebuild()
         self._unsubs.append(self.hass.bus.async_listen(EVENT_STATE_CHANGED, self._on_state, self._is_relevant))
         self._unsubs.append(self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry))
@@ -80,7 +82,11 @@ class PresenceCoordinator(DataUpdateCoordinator[Result]):
         await self._store.async_save(self._dump())
 
     def _dump(self) -> dict[str, Any]:
-        return {"learning": self.engine.learner.dump(), "persons": self.engine.locator.dump()}
+        return {
+            "learning": self.engine.learner.dump(),
+            "persons": self.engine.locator.dump(),
+            "areas_assigned": sorted(self.areas_assigned),
+        }
 
     @callback
     def _rebuild(self) -> None:

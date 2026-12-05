@@ -241,7 +241,7 @@ class PersonLocator:
                 for o in objects
                 if o.label == "car"
                 and o.plate
-                and _plate_match(o.plate, person.plates)
+                and _plate_match((o.plate, *o.candidates), person.plates)
                 and now - o.last_seen <= t.plate_ttl
             ),
             None,
@@ -355,7 +355,7 @@ class PersonLocator:
                 p_state = outside_face.score or 0.8
             if plate:
                 res.sources.append(f"plate:{plate.camera}")
-                res.reasons.append(f"own car ({plate.plate}) at {plate.camera}")
+                res.reasons.append(f"own car at {plate.camera}")  # the plate itself stays out of reasons
                 p_state = max(p_state or 0, plate.score or 0.85)
             if approaching and not (outside_face or plate):
                 res.reasons.append(f"{round(dist or 0)} m away and getting closer")
@@ -435,10 +435,14 @@ class PersonLocator:
             )
 
 
+_LOOKALIKE = str.maketrans("OQI", "001")  # characters OCR mixes up: O/Q ↔ 0, I ↔ 1
+
+
 def _norm(plate: str) -> str:
-    return "".join(ch for ch in plate.upper() if ch.isalnum())
+    return "".join(ch for ch in plate.upper() if ch.isalnum()).translate(_LOOKALIKE)
 
 
-def _plate_match(seen: str, mine: tuple[str, ...]) -> bool:
-    n = _norm(seen)
-    return any(n == _norm(p) for p in mine)
+def _plate_match(seen: tuple[str, ...], mine: tuple[str, ...]) -> bool:
+    """Any reading of the plate (OCR alternatives included) equals one of the person's plates or plate names."""
+    readings = {_norm(x) for x in seen if x}
+    return any(_norm(p) in readings for p in mine)

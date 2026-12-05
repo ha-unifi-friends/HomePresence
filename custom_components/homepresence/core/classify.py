@@ -20,7 +20,9 @@ def classify(
     device_class: str | None = None,
     platform: str | None = None,
     attrs: Mapping[str, Any] | None = None,
+    key: str | None = None,
 ) -> Kind | None:
+    """`key` is the entity's translation_key – language-independent, unlike the entity id."""
     attrs = attrs or {}
     domain, _, object_id = entity_id.partition(".")
 
@@ -35,6 +37,12 @@ def classify(
         return None
 
     if domain == "binary_sensor":
+        if platform == "unifiprotect":
+            # UniFi Protect: "person detected" (no device class) is a camera signal; the doorbell ring sensor has
+            # device class occupancy but says nothing about presence; camera motion stays motion
+            if key == "person_detected":
+                return Kind.CAMERA
+            return Kind.MOTION if device_class == "motion" else None
         if device_class == "motion":
             return Kind.MOTION
         if device_class in _PRESENCE_CLASSES:
@@ -54,6 +62,11 @@ def classify(
             return Kind.ROOM
         if platform == "frigate" and object_id.endswith("_person_count"):
             return Kind.CAMERA
+        return None
+
+    if domain == "event":
+        if platform == "unifiprotect" and key == "vehicle":
+            return Kind.PLATE  # vehicle event with the recognised licence plate
         return None
 
     return None

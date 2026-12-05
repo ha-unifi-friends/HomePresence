@@ -1,6 +1,7 @@
 """Set-up hints: things in the configuration that keep HomePresence from seeing well. Shown as suggestions.
 
-- **no_area** – a motion, presence or door sensor without an area: it cannot place anybody, so it is not used.
+- **no_area** – a motion, presence or door sensor or a camera ("person detected", person count) without an area (on
+  the entity or its device): it cannot place anybody, so it is not used.
 - **no_local_tracker** – a household member with GPS only: add a Wi-Fi tracker (router) or a Bluetooth tracker
   (Private BLE Device with the phone's IRK) for a reliable "home" and, with Bermuda, the room.
 - **stale_tracker** – a tracker of a person that has not reported for a day (a laptop, an old phone): it now counts
@@ -12,7 +13,7 @@ from __future__ import annotations
 from .model import Kind, Setup, Signal, Suggestion
 
 STALE_HINT_S = 24 * 3600.0
-_AREA_KINDS = (Kind.MOTION, Kind.PRESENCE, Kind.DOOR)
+_AREA_KINDS = (Kind.MOTION, Kind.PRESENCE, Kind.DOOR, Kind.CAMERA)
 
 
 def hints(setup: Setup, signals: dict[str, Signal], dismissed: set[str], now: float) -> list[Suggestion]:
@@ -23,8 +24,8 @@ def hints(setup: Setup, signals: dict[str, Signal], dismissed: set[str], now: fl
             out.append(s)
 
     for s in sorted(signals.values(), key=lambda x: x.entity_id):
-        if s.kind in _AREA_KINDS and s.area is None and s.available and s.entity_id not in setup.ignored:
-            add(Suggestion("no_area", s.entity_id, detail="give it an area – without one it is not used"))
+        if s.kind in _AREA_KINDS and setup.signal_area(s) is None and s.available and s.entity_id not in setup.ignored:
+            add(Suggestion("no_area", s.entity_id, detail="give it (or its device) an area – otherwise not used"))
 
     for p in setup.persons:
         kinds = {signals[e].kind for e in p.trackers if e in signals}

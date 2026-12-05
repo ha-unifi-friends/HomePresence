@@ -233,3 +233,32 @@ async def test_explain_service_and_logbook_events(hass: HomeAssistant) -> None:
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=2))
     await hass.async_block_till_done()
     assert any(ev["entity_id"] == anna and ev["message"].startswith("Anna: away") for ev in events)
+
+
+async def test_area_sensor_is_put_into_its_area_once(hass: HomeAssistant) -> None:
+    area = ar.async_get(hass).async_create("Küche")
+    entry = await _setup(hass)
+    ent = er.async_get(hass)
+    occ = next(e for e in ent.entities.values() if e.unique_id.endswith(f"_area_{area.id}"))
+    assert occ.area_id == area.id  # area_entities("küche") now finds it
+
+    ent.async_update_entity(occ.entity_id, area_id=None)  # the user takes it out again
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert ent.async_get(occ.entity_id).area_id is None  # that choice stays
+
+
+async def test_unifi_protect_person_detected_by_translation_key(hass: HomeAssistant) -> None:
+    area = ar.async_get(hass).async_create("Eingang")
+    ent = er.async_get(hass)
+    cam = ent.async_get_or_create(
+        "binary_sensor", "unifiprotect", "aa_smart_obj_person", translation_key="person_detected"
+    )
+    ent.async_update_entity(cam.entity_id, area_id=area.id)
+    ring = ent.async_get_or_create("binary_sensor", "unifiprotect", "aa_doorbell", translation_key="doorbell")
+    hass.states.async_set(cam.entity_id, "on", {})
+    hass.states.async_set(ring.entity_id, "on", {"device_class": "occupancy"})  # a ring is no presence
+    await _setup(hass)
+    occ = next(e.entity_id for e in ent.entities.values() if e.unique_id.endswith(f"_area_{area.id}"))
+    assert hass.states.get(occ).state == "on"
+    assert hass.states.get(occ).attributes["sources"] == [cam.entity_id]

@@ -66,6 +66,8 @@ Was bleibt: lokal, keine Cloud, keine Fremdbibliotheken, jeder Wert mit **Gründ
 | Tür | `binary_sensor`, `door`/`garage_door`/`opening` | Eintritt bestätigt, *leaving* |
 | Schloss | `lock` mit `changed_by` | Eintritt einer bestimmten Person |
 | Kamera | Frigate `sensor.*_person_count`, `binary_sensor.*_person_occupancy` (Kamera oder Zone) | Personen pro Bereich |
+| Kamera | UniFi Protect `binary_sensor.*_person_detected` (erkannt am `translation_key`, nicht an der Entity-ID) | mindestens 1 Person im Bereich der Kamera, 60 s Haltezeit |
+| Kennzeichen | UniFi Protect `event.*_vehicle` (`license_plate`, OCR-Alternativen) | eigenes Auto → *arriving* |
 | Gesicht | Frigate-MQTT → erkanntes Gesicht mit Score | Person im Raum / draussen |
 | Kennzeichen | Frigate-MQTT → erkanntes Kennzeichen am Auto | eigenes Auto in der Einfahrt → *arriving* |
 | Gäste-WLAN | konfigurierte Zähler-Sensoren | Gästezahl |
@@ -176,6 +178,32 @@ Frigate ist die stärkste Quelle für *wer* und *wie viele* – und die einzige 
 (× 1 + 60 · Score), kein Schlüssel (Foto vor die Kamera, Geschwister). Gesichter und Bilder bleiben in Frigate; die
 Integration sieht nur Name, Score, Kamera und Zonen, und nur im Arbeitsspeicher.
 
+## 7b · UniFi Protect
+
+Ohne Einrichtung, über die Protect-Integration von Home Assistant. Erkannt wird nach Plattform `unifiprotect` und
+`translation_key` – die Entity-IDs sind je nach Sprache und Umbenennung verschieden (`…_person_erkannt`).
+
+| Protect liefert | wird zu |
+|---|---|
+| «Person erkannt» (`person_detected`) | Kamera-Signal: mindestens 1 Person im Bereich der Kamera (Bereich des Geräts) |
+| Bewegung der Kamera | Bewegung im Bereich (wie ein PIR) |
+| Klingel-Sensor (`doorbell`, device_class occupancy) | **nichts** – ein Klingeln ist keine Präsenz |
+| Fahrzeug-Event (`event.*_vehicle`) mit `license_plate` | eigenes Kennzeichen → `arriving` (5 min ab Event-Zeit); mit Eingangstür → `home` |
+
+**Haltezeit:** «Person erkannt» ist nur an, solange Protect sein Event offen hat (oft 10–70 s), und die ganze
+Integration fällt beim Wiederverbinden für ein paar Sekunden aus. Beides würde einen Bereich freigeben, obwohl noch
+jemand da ist. Darum bleibt das Signal nach dem Ende oder Ausfall **60 s** an – aber nur, wenn es vorher *an* gesehen
+wurde: ein «aus» nach einem Neustart zählt nie.
+
+**Kennzeichen:** Zeit = Zeitstempel des Events (der Zustand), nicht `last_changed` – nach einem Neustart wäre das
+sonst «gerade eben». Verglichen werden `license_plate`, `attributes.matchedName` und OCR-Alternativen aus
+`attributes.topKCandidate` mit mindestens 60 % Konfidenz; O/Q gelten als 0, I als 1. Wahrscheinlichkeit von
+`arriving` = `confidence` des Events. Das Kennzeichen erscheint in keinem Grund, Log oder in der Diagnose.
+
+**Grenzen:** Protect zählt keine Personen (nur ja/nein) – Gäste und Fremde sind damit «mindestens 1 pro Kamera».
+Gesichtsnamen gibt Protect nicht an Home Assistant weiter; *wer* jemand ist, sagen weiterhin Handys (WLAN,
+Bluetooth) und das eigene Kennzeichen. Eine Kamera ohne Bereich wird nicht benutzt und erscheint als Hinweis.
+
 ## 8 · Muster
 
 Alle Zahlen sind **Untergrenzen** («mindestens N»), nie eine Schätzung nach oben. Jedes Muster nennt seine Gründe.
@@ -214,7 +242,9 @@ im Haushalt `away` sind (niemand unbekannt) und drinnen nichts ist. Sonst *unbek
 
 ### Bereiche (`binary_sensor.…_<bereich>_occupied`)
 Pro HA-Bereich: belegt durch Bewegung (5 min Nachlauf), Präsenz, Kamera oder eine geortete Person. Attribute: wer
-dort ist, wie viele die Kamera sieht, welche Sensoren.
+dort ist, wie viele die Kamera sieht, welche Sensoren. Jeder Sensor wird beim Anlegen **einmal** seinem HA-Bereich zugeordnet – so
+findet ihn `area_entities()` und eine Automation wie «alle Lichter aus, ausser wo jemand ist» kommt ohne Umweg über das
+Attribut `area_id` aus. Verschiebt oder entfernt man ihn danach, bleibt das so.
 
 ## 9 · Auto-Muster (Lernen)
 
@@ -232,7 +262,7 @@ Gelernt wird nur aus Fakten – nie aus den eigenen Schlüssen – und nur als *
 
 | Hinweis | Wann |
 |---|---|
-| `no_area` | Bewegungs-, Präsenz- oder Türsensor ohne Bereich – wird nicht genutzt |
+| `no_area` | Bewegungs-, Präsenz- oder Türsensor oder Kamera (Protect «Person erkannt», Personenzähler) ohne Bereich – wird nicht genutzt |
 | `no_local_tracker` | Haushaltsmitglied nur mit GPS – WLAN-Tracker oder Private BLE Device (IRK) ergänzen |
 | `stale_tracker` | Tracker einer Person seit über 24 h ohne Meldung – zählt kaum noch; entfernen, wenn nicht dabei |
 

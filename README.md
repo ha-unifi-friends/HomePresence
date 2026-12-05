@@ -26,7 +26,7 @@
 | `sensor.homepresence_household_at_home` | household members at home | |
 | `sensor.homepresence_house` | occupied · empty · *unknown* | `arriving`, `reasons` |
 | `binary_sensor.homepresence_house_occupied` | on / off / *unknown* | |
-| `binary_sensor.homepresence_<area>_occupied` | one per HA area | `people`, `count`, `sources`, `outside` |
+| `binary_sensor.homepresence_<area>_occupied` | one per HA area, put into that area once | `people`, `count`, `sources`, `outside`, `until` |
 | `switch.homepresence_guest_mode` | guest mode | |
 | `sensor.homepresence_suggestions` | learned suggestions (diagnostic) | `suggestions` |
 
@@ -47,6 +47,15 @@ show up as a low percentage. Each tracker's own ratio is learned from facts over
 **Frigate:** person counts per camera or zone (no set-up), and with MQTT faces with score, licence plates
 (Frigate 0.16+ `tracked_object_update`), zones named like areas, outside zones. Own car in the driveway or own face
 outside → *arriving*; then an entrance door → *home*. Faces Frigate knows that belong to nobody here → named guests.
+
+**UniFi Protect** (no set-up): *person detected* of each camera counts as one person in the camera's area (the
+device's area) – held for 60 s after Protect ends its event or drops out for a moment, so an area does not flicker.
+The doorbell's ring sensor is not presence. Licence plates come from the camera's *vehicle* event: own plate (OCR
+alternatives and O/0, I/1 mix-ups included) → *arriving*, for 5 min after the event. Protect gives no face names to
+Home Assistant, so faces do not identify anybody here. A camera without an area shows up as a set-up hint.
+
+**Areas in automations:** each area sensor is put into its area when it is created, so `area_entities('kitchen')`
+contains it – e.g. *all lights off except where somebody is*. Move or remove it and that choice stays.
 
 Guests and strangers are **lower bounds** from several methods (named visitors, steady presence in rooms nobody of
 the household is in, inside camera counts, guest Wi-Fi devices, activity while everybody is away, guest mode).
@@ -88,7 +97,8 @@ stopped reporting. Services: `homepresence.accept_suggestion`, `homepresence.dis
    without it only stable releases are offered. Restart Home Assistant.
 3. *Settings → Devices & services → Add integration → HomePresence*: choose the household, regular visitors,
    outside areas and (optionally) entrance doors and guest Wi-Fi counters. Everything else is found from the areas.
-4. Optional per person (*Configure → Sources of a person*): extra trackers, room sensors, Frigate face names, lock users.
+4. Optional per person (*Configure → Sources of a person*): extra trackers, room sensors, Frigate face names, lock
+   users, licence plates.
 
 Requirements: Home Assistant 2025.1 or newer. Frigate faces and outside persons need the MQTT integration.
 
@@ -109,6 +119,9 @@ wie *Gäste im Haus* und *Fremde in der Nähe*. Lokal, erklärbar, ohne Cloud.
 
 - **Pro Person:** Raum · `home` · `arriving` · `leaving` · `away` – mit **Wahrscheinlichkeit in %**, Quellen und Gründen.
 - **Frigate:** Personen pro Kamera/Zone, Gesichter mit Score, Kennzeichen (eigenes Auto → kommt heim), Fremde draussen.
+- **UniFi Protect:** «Person erkannt» pro Kamera (mit 60 s Haltezeit), Kennzeichen aus dem Fahrzeug-Event (eigenes Auto
+  → kommt heim). Ohne Einrichtung; Kameras brauchen einen Bereich.
+- **Bereiche in Automationen:** jeder Bereichssensor liegt in seinem Bereich – z. B. «alle Lichter aus, ausser wo jemand ist».
 - **Muster:** Gäste (mindestens N, mit Namen, wenn bekannt), Fremde draussen, Haus belegt/leer, jeder Bereich belegt.
 - **Auto-Muster:** lernt laute Sensoren, Gerät → Person und stationäre Geräte – nur als Vorschlag.
 - **Robust:** schlägt eine Auswertung fehl, sind alle Entitäten `unavailable` statt mit altem Wert.

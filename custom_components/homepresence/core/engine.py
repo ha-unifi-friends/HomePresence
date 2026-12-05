@@ -9,6 +9,7 @@ from .learning import Learner
 from .model import Kind, Result, Setup, Signal, StrangerResult
 from .patterns import guests, house, strangers
 from .persons import PersonLocator
+from .protect import DetectionHold, plate_objects
 
 
 class Engine:
@@ -17,6 +18,7 @@ class Engine:
         self.locator = PersonLocator()
         self.learner = Learner()
         self.frigate = FrigateTracker()
+        self.detections = DetectionHold()
         self._strangers: StrangerResult | None = None
 
     def entrances(self, signals: dict[str, Signal]) -> list[Signal]:
@@ -27,7 +29,8 @@ class Engine:
 
     def evaluate(self, signals: dict[str, Signal], now: float, guest_mode: bool = False) -> Result:
         setup = self.setup
-        tracked = self.frigate.active(now)
+        signals = self.detections.apply(signals, now, setup.timings.detection_hold)
+        tracked = self.frigate.active(now) + plate_objects(signals, now, setup.timings.plate_ttl)
         doors = self.entrances(signals)
         res = Result(at=now)
         for p in setup.persons:

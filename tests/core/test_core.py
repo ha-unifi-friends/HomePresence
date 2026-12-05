@@ -936,3 +936,97 @@ def test_person_reason_names_sources_with_age():
     p = run(e, 2000, wifi).persons["anna"]
     assert p.reason == "at home: device_tracker.anna_wifi (60 s ago)"
     assert p.evidence == ["device_tracker.anna_wifi: home ×20 (60 s ago)"]
+
+
+# ------------------------------------------------------------------------------------------ UniFi Protect
+def iso_at(ts: float) -> str:
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    return datetime.fromtimestamp(ts, UTC).isoformat()
+
+
+def test_classify_unifi_protect():
+    p = "unifiprotect"
+    assert classify("binary_sensor.cam_person_erkannt", platform=p, key="person_detected") is Kind.CAMERA
+    assert classify("binary_sensor.cam_vehicle_detected", platform=p, key="vehicle_detected") is None
+    assert classify("binary_sensor.cam_doorbell", device_class="occupancy", platform=p, key="doorbell") is None
+    assert classify("binary_sensor.cam_motion", device_class="motion", platform=p) is Kind.MOTION
+    assert classify("event.cam_fahrzeug", platform=p, key="vehicle") is Kind.PLATE
+    assert classify("event.cam_doorbell", platform=p, key="doorbell") is None
+    assert classify("event.x_vehicle", platform="other", key="vehicle") is None
+
+
+def protect_person(state, at, area="eingang"):
+    return sig("binary_sensor.cam_person_detected", Kind.CAMERA, state, at=at, area=area)
+
+
+def test_protect_person_detected_holds_the_area_after_it_ends():
+    e = Engine(setup())
+    r = run(e, 100, protect_person("on", 100))
+    assert r.areas["eingang"].occupied and r.areas["eingang"].count == 1
+    r = run(e, 130, protect_person("off", 120))
+    assert r.areas["eingang"].occupied  # Protect ends its event while the person is still standing there
+    r = run(e, 200, protect_person("off", 120))
+    assert not r.areas["eingang"].occupied
+
+
+def test_protect_reconnect_does_not_free_or_occupy_an_area():
+    e = Engine(setup())
+    assert not run(e, 100, protect_person("off", 100)).areas["eingang"].occupied  # off after a restart: nobody
+    run(e, 200, protect_person("on", 150))
+    r = run(e, 205, protect_person("unavailable", 203))  # a few seconds of reconnect
+    assert r.areas["eingang"].occupied
+    r = run(e, 300, protect_person("unavailable", 203))
+    assert not r.areas["eingang"].occupied  # gone for longer than the hold: says nothing any more
+
+
+def protect_vehicle(at, plate="TG123456", now=None, **extra):
+    attrs = {"event_type": "detected", "event_id": "ev1", "license_plate": plate, "confidence": 88, **extra}
+    return Signal("event.einfahrt_vehicle", Kind.PLATE, iso_at(at), now if now is not None else at, None, attrs)
+
+
+def test_protect_plate_of_own_car_is_arriving():
+    e = Engine(setup())
+    far = gps("device_tracker.ben_gps", "not_home", ll=north(3000))
+    run(e, 1000, far)
+    r = run(e, 1010, far, protect_vehicle(1005))
+    assert r.persons["ben"].state == ARRIVING
+    assert r.persons["ben"].probability == 88
+    assert "TG" not in r.persons["ben"].reason  # the plate itself never goes into reasons
+    r = run(e, 1400, far, protect_vehicle(1005))
+    assert r.persons["ben"].state == AWAY  # older than plate_ttl
+
+
+def test_protect_plate_from_ocr_alternative():
+    e = Engine(setup())
+    far = gps("device_tracker.ben_gps", "not_home", ll=north(3000))
+    run(e, 1000, far)
+    alt = {
+        "attributes": {
+            "topKCandidate": [{"name": "TG1234S6", "confidence": 0.9}, {"name": "TG123456", "confidence": 0.7}]
+        }
+    }
+    assert run(e, 1010, far, protect_vehicle(1005, plate="TG1234S6", **alt)).persons["ben"].state == ARRIVING
+    e = Engine(setup())
+    run(e, 1000, far)
+    low = {"attributes": {"topKCandidate": [{"name": "TG123456", "confidence": 0.3}]}}
+    assert run(e, 1010, far, protect_vehicle(1005, plate="TG1234S6", **low)).persons["ben"].state == AWAY
+    e = Engine(setup())
+    run(e, 1000, far)
+    assert run(e, 1010, far, protect_vehicle(1005, plate="TGI23456")).persons["ben"].state == ARRIVING  # I ↔ 1
+
+
+def test_protect_plate_after_restart_uses_the_event_time():
+    e = Engine(setup())
+    far = gps("device_tracker.ben_gps", "not_home", ll=north(3000))
+    run(e, 50_000, far)
+    old = protect_vehicle(10_000, now=50_000)  # restored state: last_changed is the restart, the event is old
+    assert run(e, 50_010, far, old).persons["ben"].state == AWAY
+
+
+def test_hint_for_camera_without_area():
+    e = Engine(setup())
+    r = run(e, 100, protect_person("off", 0, area=None), sig("sensor.garten_person_count", Kind.CAMERA, "0"))
+    hinted = {s.entity_id for s in r.suggestions if s.kind == "no_area"}
+    assert "binary_sensor.cam_person_detected" in hinted
+    assert "sensor.garten_person_count" not in hinted  # Frigate zone counter named like an area
