@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0-beta.1
+- Floor plan (preview): a card that comes with the integration (custom:homepresence-floor-card) – no separate install. Draw the outer wall, areas as rectangles (several make an L shape, outdoor areas marked), an away zone and an optional background image from /local/ per Home Assistant floor.
+- Place devices: after an area is drawn, its devices are listed (all areas, type filter, search); drag them onto the plan or tap one and then the plan.
+- Windows, doors and locks snap to the nearest wall within 0.5 m and move along with it; open ones are highlighted.
+- Stored in .storage/homepresence.map and kept across restarts; only admins can save or delete a plan.
+
 ## 0.3.0-beta.10
 - Arrival grace: a household member coming home stays arriving until an entrance door opened and closed (or after Arrival grace (minutes), default 5, 0 = off) – Bluetooth through the wall no longer puts them into a room early. A state restored after a restart never starts it.
 - During the arrival grace the tracker's room is only shown as candidate_area (not area_id or last_area); new attribute arrival_grace_until.
