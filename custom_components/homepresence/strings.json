@@ -125,6 +125,11 @@
       "guest_mode": {
         "name": "Guest mode"
       }
+    },
+    "button": {
+      "lights_off_unoccupied": {
+        "name": "Lights off where nobody is"
+      }
     }
   },
   "services": {
@@ -171,6 +176,36 @@
         "entity_id": {
           "name": "Entity",
           "description": "A HomePresence entity (person, area, guests, strangers, house)."
+        }
+      }
+    },
+    "lights_off_unoccupied": {
+      "name": "Lights off where nobody is",
+      "description": "Turns off the lights that are on in areas HomePresence knows to be empty. Areas with unknown presence, recent motion, the label presence_keep_on and outdoor areas (unless asked for) keep their lights. Returns which lights went off and why the others stayed on.",
+      "fields": {
+        "floor_id": {
+          "name": "Floor",
+          "description": "Only this floor."
+        },
+        "exclude_areas": {
+          "name": "Exclude areas",
+          "description": "These areas keep their lights."
+        },
+        "exclude_labels": {
+          "name": "Exclude labels",
+          "description": "Areas and lights with one of these labels keep their lights (presence_keep_on always does)."
+        },
+        "grace_minutes": {
+          "name": "Grace (minutes)",
+          "description": "Motion within this time keeps the lights on."
+        },
+        "include_outdoor": {
+          "name": "Outdoor areas too",
+          "description": "Also turn off lights in outside areas."
+        },
+        "dry_run": {
+          "name": "Only show",
+          "description": "Switch nothing, only return what would go off."
         }
       }
     }

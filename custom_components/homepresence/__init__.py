@@ -21,13 +21,15 @@ from .const import (
     SERVICE_ACCEPT,
     SERVICE_DISMISS,
     SERVICE_EXPLAIN,
+    SERVICE_LIGHTS_OFF,
 )
 from .coordinator import PresenceConfigEntry, PresenceCoordinator
 from .explain import explain
 from .frontend import async_register_card, async_register_panel, async_remove_panel
+from .lights_off import DEFAULT_GRACE_MIN, async_lights_off
 from .websocket import async_setup_floorplans
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 SUGGESTION_KINDS = ["noisy", "belongs_to", "stationary", "no_area", "no_local_tracker", "stale_tracker"]
@@ -38,6 +40,16 @@ SUGGESTION_SCHEMA = vol.Schema(
         ),
         vol.Required("entity_id"): cv.entity_id,
         vol.Optional("person"): cv.string,
+    }
+)
+LIGHTS_OFF_SCHEMA = vol.Schema(
+    {
+        vol.Optional("floor_id"): cv.string,
+        vol.Optional("exclude_areas", default=[]): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional("exclude_labels", default=[]): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional("grace_minutes", default=DEFAULT_GRACE_MIN): vol.All(vol.Coerce(float), vol.Range(min=0, max=240)),
+        vol.Optional("include_outdoor", default=False): cv.boolean,
+        vol.Optional("dry_run", default=False): cv.boolean,
     }
 )
 
@@ -95,6 +107,25 @@ async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
         handle_explain,
         schema=vol.Schema({vol.Required("entity_id"): cv.entity_id}),
         supports_response=SupportsResponse.ONLY,
+    )
+
+    async def handle_lights_off(call: ServiceCall) -> ServiceResponse:
+        entries = hass.config_entries.async_loaded_entries(DOMAIN)
+        if not entries:
+            raise ServiceValidationError("HomePresence is not set up")
+        coord: PresenceCoordinator = entries[0].runtime_data
+        await coord.async_refresh()  # decide on the state of now, not of the last 20 s
+        if not coord.last_update_success:
+            raise ServiceValidationError("HomePresence could not evaluate – no light is switched off")
+        response = await async_lights_off(hass, coord.data, dict(call.data))
+        return response if call.return_response else None
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LIGHTS_OFF,
+        handle_lights_off,
+        schema=LIGHTS_OFF_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(DOMAIN, SERVICE_ACCEPT, handle, schema=SUGGESTION_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_DISMISS, handle, schema=SUGGESTION_SCHEMA)

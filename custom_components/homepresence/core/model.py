@@ -260,6 +260,8 @@ class AreaResult:
     details: list[str] = field(default_factory=list)  # each source in plain language, with its age
     reason: str = ""  # one sentence: why occupied or free
     until: float | None = None  # occupied only by motion hold: when it turns free unless something new happens
+    known: bool = False  # something can tell here (a working motion / presence / camera sensor, or a located person)
+    last_motion: float | None = None  # last motion in this area (start or end of a pulse)
 
 
 @dataclass(slots=True)

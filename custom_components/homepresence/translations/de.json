@@ -125,6 +125,11 @@
       "guest_mode": {
         "name": "Gästemodus"
       }
+    },
+    "button": {
+      "lights_off_unoccupied": {
+        "name": "Licht aus, wo niemand ist"
+      }
     }
   },
   "services": {
@@ -171,6 +176,36 @@
         "entity_id": {
           "name": "Entität",
           "description": "Eine HomePresence-Entität (Person, Bereich, Gäste, Fremde, Haus)."
+        }
+      }
+    },
+    "lights_off_unoccupied": {
+      "name": "Licht aus, wo niemand ist",
+      "description": "Schaltet die eingeschalteten Lichter in Bereichen aus, die HomePresence sicher leer weiss. Bereiche mit unbekannter Anwesenheit, kürzlicher Bewegung, dem Label presence_keep_on und Aussenbereiche (ausser auf Wunsch) behalten ihr Licht. Gibt zurück, welche Lichter ausgingen und warum die anderen anblieben.",
+      "fields": {
+        "floor_id": {
+          "name": "Stockwerk",
+          "description": "Nur dieses Stockwerk."
+        },
+        "exclude_areas": {
+          "name": "Bereiche ausnehmen",
+          "description": "Diese Bereiche behalten ihr Licht."
+        },
+        "exclude_labels": {
+          "name": "Labels ausnehmen",
+          "description": "Bereiche und Lichter mit einem dieser Labels behalten ihr Licht (presence_keep_on immer)."
+        },
+        "grace_minutes": {
+          "name": "Karenz (Minuten)",
+          "description": "Bewegung innerhalb dieser Zeit lässt das Licht an."
+        },
+        "include_outdoor": {
+          "name": "Auch Aussenbereiche",
+          "description": "Auch Lichter in Aussenbereichen ausschalten."
+        },
+        "dry_run": {
+          "name": "Nur anzeigen",
+          "description": "Nichts schalten, nur zurückgeben, was ausgehen würde."
         }
       }
     }

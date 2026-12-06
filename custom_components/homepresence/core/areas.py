@@ -51,6 +51,8 @@ def evaluate_areas(
     for s in signals.values():
         if s.kind not in (Kind.MOTION, Kind.PRESENCE, Kind.CAMERA) or (aid := setup.signal_area(s)) is None:
             continue
+        if s.available:
+            area(aid).known = True
         if s.kind is Kind.MOTION and s.available and (aid not in last_motion or s.changed > last_motion[aid].changed):
             last_motion[aid] = s
         if occupied(s, now, setup):
@@ -73,7 +75,7 @@ def evaluate_areas(
     for aid, objs in per_area.items():
         a = area(aid)
         a.count = max(a.count, len(objs))
-        a.occupied = True
+        a.occupied = a.known = True
         a.sources.append("frigate")
         cams = ", ".join(sorted({o.camera for o in objs}))
         a.details.append(f"Frigate: {len(objs)} person(s) on {cams}")
@@ -82,11 +84,13 @@ def evaluate_areas(
     for p in persons.values():
         if p.area:
             a = area(p.area)
-            a.occupied = True
+            a.occupied = a.known = True
             a.people.append(p.id)
             a.details.insert(0, f"{p.name} located here ({p.sources[0] if p.sources else 'room'})")
             holds.setdefault(p.area, []).append(None)
 
+    for aid, s in last_motion.items():
+        out[aid].last_motion = now if s.on else s.changed
     for aid, a in out.items():
         if a.occupied:
             ends = holds.get(aid, [])

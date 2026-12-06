@@ -33,3 +33,31 @@ explain:
       selector:
         entity:
           integration: homepresence
+lights_off_unoccupied:
+  fields:
+    floor_id:
+      selector:
+        floor:
+    exclude_areas:
+      selector:
+        area:
+          multiple: true
+    exclude_labels:
+      selector:
+        label:
+          multiple: true
+    grace_minutes:
+      default: 5
+      selector:
+        number:
+          min: 0
+          max: 240
+          unit_of_measurement: min
+    include_outdoor:
+      default: false
+      selector:
+        boolean:
+    dry_run:
+      default: false
+      selector:
+        boolean:

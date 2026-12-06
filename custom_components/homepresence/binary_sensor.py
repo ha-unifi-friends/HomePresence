@@ -114,4 +114,6 @@ class AreaOccupied(PresenceEntity, BinarySensorEntity):
             "people": [names.get(p, p) for p in a.people],
             "count": a.count,
             "sources": a.sources,
+            "known": a.known,
+            "last_motion": iso(a.last_motion),
         }
