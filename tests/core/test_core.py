@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from custom_components.homepresence.core import Engine, Kind, Person, Setup, Signal, classify
+from custom_components.homepresence.core import Engine, Kind, Person, Setup, Signal, Timings, classify
 from custom_components.homepresence.core.frigate import FrigateTracker
 from custom_components.homepresence.core.learning import NOISY_HITS, RELIABILITY_EVERY, RELIABILITY_MIN
 from custom_components.homepresence.core.model import ARRIVING, AWAY, HOME, LEAVING, UNKNOWN
@@ -103,6 +103,9 @@ def test_arriving_by_gps_until_door_opens():
     assert r.persons["ben"].state == ARRIVING
     door = sig("binary_sensor.haustuer", Kind.DOOR, "on", at=90, area="eingang")
     r = run(e, 95, gps("device_tracker.ben_gps", "home"), door)
+    assert r.persons["ben"].state == ARRIVING  # door open: on the threshold (arrival grace)
+    closed = sig("binary_sensor.haustuer", Kind.DOOR, "off", at=100, area="eingang")
+    r = run(e, 101, gps("device_tracker.ben_gps", "home"), closed)
     assert r.persons["ben"].state == HOME
 
 
@@ -505,6 +508,8 @@ def test_own_car_plate_is_arriving_then_door_is_home():
     assert r.persons["ben"].probability == 85
     door = sig("binary_sensor.haustuer", Kind.DOOR, "on", at=130, area="eingang")
     r = run(e, 131, far, door)
+    assert r.persons["ben"].state == ARRIVING  # door open, not closed yet (arrival grace)
+    r = run(e, 141, far, sig("binary_sensor.haustuer", Kind.DOOR, "off", at=140, area="eingang"))
     assert r.persons["ben"].state == HOME
     r = run(e, 400, far, sig("binary_sensor.haustuer", Kind.DOOR, "off", at=140, area="eingang"))
     assert r.persons["ben"].state == HOME  # entry kept although GPS still says away
@@ -1056,3 +1061,91 @@ def test_nuki_code_id_for_one_lock_only():
     assert run(e, 1001, far).persons["nora"].state == AWAY
     e.nuki.handle("3a1b", "3,0,42,7,1", 1002)  # unlatch with the PIN on the right lock
     assert run(e, 1003, far).persons["nora"].state == HOME
+
+
+# ------------------------------------------------------------------------------------------ arrival grace
+PIA = Person("pia", "Pia", trackers=("device_tracker.pia_ble",), rooms=("sensor.pia_area",))
+
+
+def pia(state, room, at):
+    return (
+        Signal("device_tracker.pia_ble", Kind.BLE, state, at, updated=at, reported=at),
+        sig("sensor.pia_area", Kind.ROOM, room, at=at),
+    )
+
+
+def outside_cam(state, at):
+    return sig("binary_sensor.garden_cam_person_detected", Kind.CAMERA, state, at=at, area="garten")
+
+
+def front_door(state, at):
+    return sig("binary_sensor.front_door", Kind.DOOR, state, at=at, area="eingang")
+
+
+def test_homecoming_bluetooth_through_the_wall_is_no_stranger():
+    e = Engine(setup(persons=(PIA,)))
+    r = run(e, 1000, *pia("not_home", "not_home", 900), front_door("off", 0), outside_cam("off", 0))
+    assert r.persons["pia"].state == AWAY
+
+    # the phone is heard inside before the person is: arriving, the room only as a candidate
+    r = run(e, 1100, *pia("home", "Küche", 1100), front_door("off", 0), outside_cam("off", 0))
+    p = r.persons["pia"]
+    assert p.state == ARRIVING and p.area is None
+    assert p.candidate_area == "kueche" and p.grace_until == 1400
+    assert p.last_area is None and not r.areas["kueche"].people
+
+    # the room jumps, the outside camera sees the person coming home: no stranger
+    r = run(e, 1160, *pia("home", "Wohnzimmer", 1160), front_door("off", 0), outside_cam("on", 1150))
+    assert r.persons["pia"].state == ARRIVING
+    assert r.strangers.count == 0
+    assert "1 matched to known people who may be there: Pia (arriving)" in r.strangers.reasons[0]
+
+    r = run(e, 1200, *pia("home", "Wohnzimmer", 1160), front_door("on", 1195), outside_cam("off", 1180))
+    assert r.persons["pia"].state == ARRIVING  # door open, not closed yet
+
+    # door closed: inside, in the room; the camera still holds its detection – she just came in
+    r = run(e, 1210, *pia("home", "Wohnzimmer", 1160), front_door("off", 1205), outside_cam("off", 1180))
+    assert r.persons["pia"].state == "wohnzimmer" and r.persons["pia"].grace_until is None
+    assert r.strangers.count == 0
+
+
+def test_real_stranger_while_nobody_arrives():
+    e = Engine(setup(persons=(PIA,)))
+    run(e, 1000, *pia("home", "Küche", 1000), front_door("off", 0), outside_cam("off", 0))
+    r = run(e, 1100, *pia("home", "Küche", 1000), front_door("off", 0), outside_cam("on", 1090))
+    assert r.persons["pia"].state == "kueche"
+    assert r.strangers.count == 1
+    assert r.strangers.cameras == ["binary_sensor.garden_cam_person_detected"]
+
+
+def test_arrival_grace_ends_without_door():
+    e = Engine(setup(persons=(PIA,)))
+    run(e, 1000, *pia("not_home", "not_home", 900), front_door("off", 0), outside_cam("off", 0))
+    assert run(e, 1100, *pia("home", "Küche", 1100), front_door("off", 0)).persons["pia"].state == ARRIVING
+    r = run(e, 1401, *pia("home", "Küche", 1390), front_door("off", 0), outside_cam("on", 1395))
+    assert r.persons["pia"].state == "kueche" and r.persons["pia"].grace_until is None
+    assert r.strangers.count == 1  # back to normal: she is inside, somebody else is outside
+
+
+def test_restored_home_state_starts_no_arrival_grace():
+    e = Engine(setup(persons=(PIA,)))
+    e.locator.load({"pia": {"state": "home", "since": 0}})  # Home Assistant restarted
+    r = run(e, 1000, *pia("home", "Küche", 1000), front_door("off", 0), outside_cam("on", 990))
+    assert r.persons["pia"].state == "kueche" and r.persons["pia"].grace_until is None
+    assert r.strangers.count == 1
+
+
+def test_arrival_grace_can_be_switched_off():
+    e = Engine(setup(persons=(PIA,), timings=Timings(arrival_grace=0)))
+    run(e, 1000, *pia("not_home", "not_home", 900))
+    assert run(e, 1100, *pia("home", "Küche", 1100)).persons["pia"].state == "kueche"
+
+
+def test_bluetooth_room_must_settle_before_it_changes():
+    e = Engine(setup(persons=(PIA,)))
+    assert run(e, 100, *pia("home", "Küche", 100)).persons["pia"].state == "kueche"
+    p = run(e, 200, *pia("home", "Wohnzimmer", 200)).persons["pia"]
+    assert p.state == "kueche" and p.candidate_area == "wohnzimmer"
+    assert run(e, 230, *pia("home", "Küche", 230)).persons["pia"].state == "kueche"  # jumped back: forgotten
+    assert run(e, 240, *pia("home", "Wohnzimmer", 240)).persons["pia"].state == "kueche"
+    assert run(e, 301, *pia("home", "Wohnzimmer", 240)).persons["pia"].state == "wohnzimmer"  # stable 60 s

@@ -283,3 +283,17 @@ async def test_nuki_keypad_over_mqtt(hass: HomeAssistant, mqtt_mock) -> None:
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=2))
     await hass.async_block_till_done()
     assert hass.states.get(anna).state == "home"
+
+
+async def test_arrival_grace_option(hass: HomeAssistant) -> None:
+    entry = await _setup(hass)
+    assert entry.runtime_data.engine.setup.timings.arrival_grace == 300  # default 5 min
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "general"})
+    assert "arrival_grace_minutes" in {str(k) for k in result["data_schema"].schema}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**OPTIONS, "arrival_grace_minutes": 2}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.runtime_data.engine.setup.timings.arrival_grace == 120

@@ -14,6 +14,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_ARRIVAL_GRACE,
     CONF_ENTRANCES,
     CONF_GUEST_WIFI,
     CONF_OUTSIDE_AREAS,
@@ -21,6 +22,7 @@ from .const import (
     CONF_PEOPLE,
     CONF_PERSONS,
     CONF_VISITORS,
+    DEFAULT_ARRIVAL_GRACE,
     DOMAIN,
     NAME,
 )
@@ -36,6 +38,11 @@ _SENSORS = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor"
 _TRACKERS = selector.EntitySelector(selector.EntitySelectorConfig(domain="device_tracker", multiple=True))
 _TEXT = selector.TextSelector()
 _TEXTS = selector.TextSelector(selector.TextSelectorConfig(multiple=True))
+_MINUTES = selector.NumberSelector(
+    selector.NumberSelectorConfig(
+        min=0, max=30, step=1, mode=selector.NumberSelectorMode.BOX, unit_of_measurement="min"
+    )
+)
 
 
 def _general_schema(d: dict[str, Any], *, advanced: bool = False) -> vol.Schema:
@@ -49,6 +56,7 @@ def _general_schema(d: dict[str, Any], *, advanced: bool = False) -> vol.Schema:
     }
     if advanced:
         fields[vol.Optional(CONF_OUTSIDE_ZONES, default=d.get(CONF_OUTSIDE_ZONES, []))] = _TEXTS
+        fields[vol.Optional(CONF_ARRIVAL_GRACE, default=d.get(CONF_ARRIVAL_GRACE, DEFAULT_ARRIVAL_GRACE))] = _MINUTES
     return vol.Schema(fields)
 
 

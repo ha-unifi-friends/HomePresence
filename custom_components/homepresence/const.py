@@ -16,6 +16,8 @@ CONF_GUEST_WIFI: Final = "guest_wifi"
 CONF_FRIGATE_PREFIX: Final = "frigate_prefix"
 CONF_OUTSIDE_ZONES: Final = "outside_zones"
 CONF_IGNORED: Final = "ignored"
+CONF_ARRIVAL_GRACE: Final = "arrival_grace_minutes"  # coming home: arriving until an entrance door opened and closed
+DEFAULT_ARRIVAL_GRACE: Final = 5
 CONF_PEOPLE: Final = "people"  # per person extras: {person entity: {trackers, rooms, faces, lock_users}}
 
 DEFAULT_FRIGATE_PREFIX: Final = "frigate"

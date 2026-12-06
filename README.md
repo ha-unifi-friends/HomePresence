@@ -17,7 +17,7 @@
 
 | Entity | State | Attributes |
 |---|---|---|
-| `sensor.homepresence_<person>` | area name · `home` · `arriving` · `leaving` · `away` · *unknown* | `probability` (%), `home_probability` (%), `status`, `area_id`, `zone`, `confidence`, `since`, `last_area`, `distance_m`, `sources`, `evidence`, `reasons` |
+| `sensor.homepresence_<person>` | area name · `home` · `arriving` · `leaving` · `away` · *unknown* | `probability` (%), `home_probability` (%), `status`, `area_id`, `zone`, `confidence`, `since`, `last_area`, `candidate_area`, `arrival_grace_until`, `distance_m`, `sources`, `evidence`, `reasons` |
 | `sensor.homepresence_<person>_at_home_probability` | % the person is at home | |
 | `sensor.homepresence_guests` | number of guests (at least) | `visitors`, `faces`, `estimates`, `reasons` |
 | `binary_sensor.homepresence_guests_present` | on / off | |
@@ -39,6 +39,12 @@ Per person, the first matching evidence wins: **room** (face on an inside camera
 (entrance door, then gone from GPS/room while Wi-Fi still lags) → **home** (Wi-Fi/Bluetooth, own lock code) →
 **arriving** (GPS home but not inside yet, or approaching within 1 km, or face on an outside camera) → **away**.
 A person without any source (a child without a phone) is *unknown*, never *away*.
+
+**Arrival grace:** coming home, Bluetooth often hears the phone through the wall minutes before the person is inside.
+From the change away → home (never from a state restored after a restart) a household member stays **arriving** until
+an entrance door opened *and* closed, or for *Arrival grace (minutes)* (default 5, 0 = off). The room the tracker
+reports meanwhile is only shown as `candidate_area`, and the person may be the one an outside camera sees – no false
+stranger (and no floodlight) on the way in. A new Bluetooth room replaces the previous one only after 60 s.
 
 **Probability in %:** every source has a likelihood ratio (Wi-Fi home ×20, GPS away ×0.07, face inside ×(1+60·score)
 …), multiplied on 50 % odds and kept within 1–99 %. It is computed apart from the decision, so conflicting sources
@@ -64,8 +70,8 @@ contains it – e.g. *all lights off except where somebody is*. Move or remove i
 
 Guests and strangers are **lower bounds** from several methods (named visitors, steady presence in rooms nobody of
 the household is in, inside camera counts, guest Wi-Fi devices, activity while everybody is away, guest mode).
-Strangers are people on outside cameras without a known face, after a short grace period, not counting people who
-are just arriving. Details: [docs/CONCEPT.md](docs/CONCEPT.md).
+Strangers = people seen outside − known people who may be out there (arriving, in the arrival grace, leaving, located
+outside, face recognised outside, or just came in); the `reason` says who was matched. Details: [docs/CONCEPT.md](docs/CONCEPT.md).
 
 ### Why? – transparency
 - Every entity has a `reason` attribute: one sentence with the sources and their age, e.g. *"motion 2 min ago:
@@ -102,6 +108,7 @@ stopped reporting. Services: `homepresence.accept_suggestion`, `homepresence.dis
    without it only stable releases are offered. Restart Home Assistant.
 3. *Settings → Devices & services → Add integration → HomePresence*: choose the household, regular visitors,
    outside areas and (optionally) entrance doors and guest Wi-Fi counters. Everything else is found from the areas.
+   *Configure → General* adds *Arrival grace (minutes)* (default 5) and camera zones that are outside.
 4. Optional per person (*Configure → Sources of a person*): extra trackers, room sensors, Frigate face names, lock
    users, licence plates.
 
@@ -128,6 +135,9 @@ wie *Gäste im Haus* und *Fremde in der Nähe*. Lokal, erklärbar, ohne Cloud.
   → kommt heim). Ohne Einrichtung; Kameras brauchen einen Bereich.
 - **Nuki-Keypad** (eigenes MQTT von Nuki): Code oder zugeordneter Finger nennt die Person – Code-ID (oder
   `Schloss-ID:Code-ID`) bei den *Schloss-Benutzern* der Person eintragen. Den Türsensor auf «Anzeigen als → Tür» stellen.
+- **Ankunfts-Kulanz:** Wer heimkommt, bleibt `arriving`, bis eine Eingangstür auf- und zugegangen ist (oder 5 min,
+  einstellbar unter *Konfigurieren → Allgemein*) – das Handy, das man durch die Wand hört, setzt niemanden zu früh in
+  einen Raum, und die Aussenkamera meldet dabei keinen Fremden. Ein neuer Bluetooth-Raum gilt erst nach 60 s.
 - **Bereiche in Automationen:** jeder Bereichssensor liegt in seinem Bereich – z. B. «alle Lichter aus, ausser wo jemand ist».
 - **Muster:** Gäste (mindestens N, mit Namen, wenn bekannt), Fremde draussen, Haus belegt/leer, jeder Bereich belegt.
 - **Auto-Muster:** lernt laute Sensoren, Gerät → Person und stationäre Geräte – nur als Vorschlag.

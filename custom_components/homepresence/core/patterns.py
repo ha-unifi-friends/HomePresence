@@ -9,6 +9,7 @@ from .areas import occupied, people_objects
 from .model import (
     ARRIVING,
     AWAY,
+    LEAVING,
     UNKNOWN,
     AreaResult,
     GuestResult,
@@ -156,37 +157,55 @@ def strangers(
     previous: StrangerResult | None,
     now: float,
 ) -> StrangerResult:
-    """Persons outside the house that nobody can explain: no known face, nobody expected (arriving)."""
+    """People outside that nobody can explain.
+
+    unknown outside = people seen outside − known people who may be out there (each explains one):
+    arriving or leaving (the arrival grace included), located in an outside area, or recognised by face outside.
+    """
     res = StrangerResult()
     t = setup.timings
-    known = _known_faces(setup)
-    unknown = [
-        o
-        for o in people_objects(objects)
-        if setup.object_outside(o) and o.face not in known and now - o.first_seen >= t.stranger_grace
-    ]
-    n_frigate = len(unknown)
+    face_of = {f: p.id for p in setup.persons for f in p.faces}
+    outside = [o for o in people_objects(objects) if setup.object_outside(o)]
+    # a face needs a moment to be recognised: unknown persons count only after the grace period
+    counted = [o for o in outside if o.face in face_of or now - o.first_seen >= t.stranger_grace]
+    unknown = [o for o in counted if o.face not in face_of]
 
-    # without the MQTT event stream: person counts of outside cameras / zones
+    # person counts and "person detected" of outside cameras / zones (also without the MQTT event stream)
     per_area: dict[str, int] = {}
+    cameras: set[str] = set()
     for s in signals.values():
         if s.kind is Kind.CAMERA and s.available and (aid := setup.signal_area(s)) and setup.is_outside(aid):
             per_area[aid] = max(per_area.get(aid, 0), s.count)
-    known_outside = sum(1 for p in persons.values() if p.area and setup.is_outside(p.area))
-    n_counts = max(0, sum(per_area.values()) - known_outside)
+            if s.count:
+                cameras.add(s.entity_id)
+    seen = max(len(counted), sum(per_area.values()))
 
-    expected = sum(1 for p in persons.values() if p.state == ARRIVING)
-    n = max(0, max(n_frigate, n_counts) - expected)
+    explainers: dict[str, str] = {}  # person id → why the person may be the one outside
+    for p in persons.values():
+        if p.state == ARRIVING:
+            explainers[p.id] = "arriving"
+        elif p.state == LEAVING:
+            explainers[p.id] = "leaving"
+        elif p.area and setup.is_outside(p.area):
+            explainers[p.id] = "outside"
+        elif p.entered_at is not None and now - p.entered_at <= t.detection_hold + t.stranger_grace:
+            explainers[p.id] = "just came in"  # the outside camera may still hold its detection
+    for o in counted:
+        if (pid := face_of.get(o.face or "")) is not None:
+            explainers.setdefault(pid, "face recognised")
+    n = max(0, seen - len(explainers))
     res.count = n
+    if seen and explainers:
+        matched = min(seen, len(explainers))
+        who = ", ".join(f"{persons[k].name} ({why})" for k, why in explainers.items() if k in persons)
+        res.reasons.append(f"{seen} person(s) outside, {matched} matched to known people who may be there: {who}")
     if n:
-        res.cameras = sorted({o.camera for o in unknown})
+        res.cameras = sorted({o.camera for o in unknown} | cameras)
         res.zones = sorted({z for o in unknown for z in o.zones})
         first = min((o.first_seen for o in unknown), default=now)
         res.since = previous.since if previous and previous.since else first
         res.longest_s = round(now - first) if unknown else 0
         res.reasons.append(f"{n} unknown people outside")
-        if expected:
-            res.reasons.append(f"{expected} known people arriving were not counted")
     return res
 
 

@@ -16,6 +16,10 @@ Order of evidence (first match wins):
    entry, own code) stays home for `memory_hold`, with a probability that fades towards 50 %.
 8. Otherwise away (with the GPS zone, e.g. "work") or, without any usable source, unknown.
 
+Arrival grace: a household member who comes home (away → home at run time) stays arriving until an entrance door opened
+and closed, or `arrival_grace` passed – Bluetooth hears the phone through the wall minutes before the person is in.
+The reported room is kept as `candidate_area` only. A new Bluetooth room replaces the previous one after `room_settle`.
+
 The probability is computed independently from the decision (probability.py): `home_probability` from all sources,
 `probability` for the state that is shown.
 """
@@ -114,6 +118,8 @@ class _Memory:
     recent: dict[str, float] = field(default_factory=dict)  # area → last time located there
     last_fact_home: float | None = None
     distance: float | None = None
+    grace_since: float | None = None  # arrival grace: came home, not through an entrance door yet
+    pending: tuple[str, float] | None = None  # a new Bluetooth room and since when it is reported
 
 
 class PersonLocator:
@@ -227,11 +233,18 @@ class PersonLocator:
                 if area:
                     room = (area, f"{s.entity_id}@scanner", ROOM_SURE["ble_source"])
                     break
-        if room:
-            mem.last_area, mem.last_room_at = room[0], now
-            mem.recent[room[0]] = now
-        for a in [a for a, at in mem.recent.items() if now - at > RECENT_KEEP_S]:
-            del mem.recent[a]
+        # hysteresis: a Bluetooth room jumps between neighbouring rooms – a new room must stay `room_settle`
+        prev_area = mem.state if mem.state not in (HOME, ARRIVING, LEAVING, AWAY, UNKNOWN) else None
+        settling = False
+        if room and prev_area and room[0] != prev_area and not room[1].startswith("face:"):
+            if mem.pending is None or mem.pending[0] != room[0]:
+                mem.pending = (room[0], now)
+            if now - mem.pending[1] < t.room_settle:
+                res.candidate_area = room[0]
+                room = (prev_area, room[1], room[2])
+                settling = True
+        else:
+            mem.pending = None
 
         outside_face = next((o for o in my_faces if setup.object_outside(o)), None)
         if outside_face:
@@ -306,6 +319,8 @@ class PersonLocator:
             res.sources.append(room[1])
             src = seen(room[1]) if room[1] in signals else room[1].replace("@scanner", " – strongest Bluetooth scanner")
             res.reasons.append(f"in {setup.areas.get(room[0], room[0])}: {src}")
+            if settling and res.candidate_area:
+                res.reasons.append(f"maybe moving to {setup.areas.get(res.candidate_area, res.candidate_area)}")
         elif (
             was_inside
             and door_at is not None
@@ -379,6 +394,36 @@ class PersonLocator:
             state = UNKNOWN
             res.reasons.append("no usable source")
 
+        # --- arrival grace -----------------------------------------------------------------------------------
+        # Coming home, a phone is heard by Bluetooth through the wall minutes before the person is inside. Until an
+        # entrance door opened and closed (or `arrival_grace` passed) the person stays arriving – and may be the
+        # person an outside camera sees. Only a change from away at run time starts it, never a restored state.
+        # Household only: a visitor's phone at home makes them a named guest right away.
+        if t.arrival_grace > 0 and person.household and state not in (AWAY, LEAVING, UNKNOWN):
+            if prev == AWAY or (mem.grace_since is not None and state == ARRIVING):
+                mem.grace_since = now  # still on the way in: the grace counts from the last "not inside yet"
+            if mem.grace_since is not None:
+                g = mem.grace_since
+                through_door = any(d.state == "off" and d.changed > g for d in doors)
+                inside_for_sure = unlock is not None or (room is not None and room[1].startswith("face:"))
+                if through_door or inside_for_sure or now - g > t.arrival_grace:
+                    mem.grace_since = None
+                    if through_door:
+                        mem.entered_at = now
+                elif state != ARRIVING:
+                    res.candidate_area = room[0] if room else res.candidate_area
+                    res.reasons.insert(0, "coming home – not through an entrance door yet")
+                    state, room = ARRIVING, None
+        else:
+            mem.grace_since = None
+        if mem.grace_since is not None:
+            res.grace_until = mem.grace_since + t.arrival_grace
+        if room and state == room[0]:
+            mem.last_area, mem.last_room_at = room[0], now
+            mem.recent[room[0]] = now
+        for a in [a for a, at in mem.recent.items() if now - at > RECENT_KEEP_S]:
+            del mem.recent[a]
+
         # --- memory ------------------------------------------------------------------------------------------
         if state == ARRIVING:
             if mem.arriving_since is None:
@@ -400,7 +445,7 @@ class PersonLocator:
         elif state == AWAY:
             p = None if p_home is None else 1 - p_home
         elif state in (ARRIVING, LEAVING):
-            p = p_state
+            p = p_state if p_state is not None else p_home
         elif state == HOME:
             p = p_home
         else:  # an area
@@ -416,6 +461,7 @@ class PersonLocator:
         res.since = mem.since
         res.last_area = mem.last_area
         res.recent_areas = dict(mem.recent)
+        res.entered_at = mem.entered_at
         res.facts = {"home": facts_home, "away": facts_away}
         return res
 

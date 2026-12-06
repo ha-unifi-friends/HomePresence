@@ -78,6 +78,8 @@ class PersonSensor(PresenceEntity, SensorEntity):
             "household": p.household,
             "since": iso(p.since),
             "last_area": areas.get(p.last_area, p.last_area) if p.last_area else None,
+            "candidate_area": areas.get(p.candidate_area, p.candidate_area) if p.candidate_area else None,
+            "arrival_grace_until": iso(p.grace_until),
             "distance_m": p.distance_m,
             "sources": p.sources,
             "reasons": p.reasons,

@@ -12,6 +12,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 
 from .const import (
+    CONF_ARRIVAL_GRACE,
     CONF_ENTRANCES,
     CONF_GUEST_WIFI,
     CONF_IGNORED,
@@ -20,9 +21,10 @@ from .const import (
     CONF_PEOPLE,
     CONF_PERSONS,
     CONF_VISITORS,
+    DEFAULT_ARRIVAL_GRACE,
     DOMAIN,
 )
-from .core import Kind, Person, Setup, Signal, classify
+from .core import Kind, Person, Setup, Signal, Timings, classify
 
 DOMAINS = ("device_tracker", "binary_sensor", "sensor", "lock", "event")
 
@@ -178,6 +180,7 @@ def build_setup(hass: HomeAssistant, options: dict[str, Any], info: dict[str, En
         scanner_areas=scanner_areas(hass),
         area_floors=area_floors,
         floors=floors,
+        timings=Timings(arrival_grace=60.0 * float(options.get(CONF_ARRIVAL_GRACE, DEFAULT_ARRIVAL_GRACE))),
     )
 
 

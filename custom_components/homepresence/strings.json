@@ -47,10 +47,12 @@
           "outside_areas": "Outside areas (garden, driveway …)",
           "entrances": "Entrance doors (empty = every door inside)",
           "guest_wifi": "Guest Wi-Fi client counters",
-          "outside_zones": "Camera zones that are outside (optional)"
+          "outside_zones": "Camera zones that are outside (optional)",
+          "arrival_grace_minutes": "Arrival grace (minutes)"
         },
         "data_description": {
-          "outside_zones": "Only for cameras that also see the street or garden, e.g. through a window. Leave empty otherwise."
+          "outside_zones": "Only for cameras that also see the street or garden, e.g. through a window. Leave empty otherwise.",
+          "arrival_grace_minutes": "Coming home, a phone is often heard inside before the person is. For this long – or until an entrance door opened and closed – the person stays 'arriving' and may be the person an outside camera sees (no stranger). 0 = off."
         }
       },
       "pick_person": {

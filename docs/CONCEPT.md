@@ -95,6 +95,19 @@ Der erste passende Beleg gewinnt:
    Eintritt, eigener Code), bleibt bis zu 2 h `home`; die Wahrscheinlichkeit sinkt dabei gegen 50 %.
 8. Sonst `away` (mit GPS-Zone als Attribut, z. B. «Arbeit») – oder **unbekannt**, wenn es keine Quelle gibt.
 
+**Ankunfts-Kulanz (Arrival Grace):** Beim Heimkommen hört Bluetooth das Handy oft schon durch die Wand – 2–3 min,
+bevor die Person drin ist, und der Raum springt dabei zwischen Innenräumen. Darum gilt für Haushaltsmitglieder:
+- **Beginn:** Wechsel von `away` auf daheim/`arriving` *zur Laufzeit*. Ein nach dem Neustart wiederhergestelltes
+  «daheim» startet sie nie. Solange die Person ohnehin `arriving` ist (GPS, Kennzeichen …), zählt die Frist ab dem
+  letzten solchen Moment.
+- **Ende:** eine Eingangstür ging nach dem Beginn **auf und wieder zu** (dann ist sie drin), oder eigener Code am
+  Schloss bzw. Gesicht auf einer Innenkamera, oder die Frist (Option `arrival_grace_minutes`, Vorgabe 5, 0 = aus) ist
+  um – was zuerst kommt.
+- **Während:** Zustand `arriving`, nicht der Raum. Den Raum, den der Tracker meldet, zeigt nur das Attribut
+  `candidate_area`; er wird weder `area_id` noch `last_area` und belegt keinen Bereich. `arrival_grace_until` sagt, bis
+  wann. Die Person darf eine Person auf einer Aussenkamera sein (siehe «Fremde draussen»).
+- Eingangstüren = Option «Eingangstüren» (leer = jede Tür drinnen).
+
 Jede Person bekommt `probability`, `home_probability` (siehe §6), `confidence` (high ≥ 90 %, medium ≥ 70 %, sonst
 low), `sources`, `evidence` (jede Quelle mit ihrem Gewicht), `reasons`, `since`, `last_area`, `distance_m` – und
 einen eigenen Sensor `sensor.homepresence_<person>_at_home_probability` in %.
@@ -148,6 +161,10 @@ nur, wenn der Tracker in den letzten **120 s** gemeldet hat, und mit Raum-Sicher
 wechselt erst bei deutlich stärkerem Signal den Scanner; beobachtet: ein iPhone blieb über 8 min am alten Scanner
 hängen, obwohl es längst im anderen Raum lag. Ein veralteter Raum ist schlimmer als keiner. Bermudas eigener Tracker
 für dasselbe Handy ist kein zweiter Zeuge (zählt einen Viertel) und wird nie als «gehört zu» vorgeschlagen.
+
+**Hysterese:** Ein neuer Bluetooth-Raum ersetzt den bisherigen erst, wenn er **60 s** am Stück gemeldet wird; bis dahin
+steht er in `candidate_area`, und der Grund sagt «maybe moving to …». Springt der Raum zurück, wird er vergessen. Ein
+Gesicht auf einer Innenkamera wechselt den Raum sofort.
 
 ## 7 · Frigate
 
@@ -255,9 +272,15 @@ Maximum der **sicheren** Methoden:
 Gästezimmer 2 min ago, no guest». Beobachtet am 28.11.2026: Genau dieser Fall ergab vorher «1 Gast».
 
 ### Fremde draussen (`sensor.…_strangers`)
-Personen auf Aussenkameras bzw. in Aussen-Zonen von Frigate **ohne bekanntes Gesicht**, nach 10 s Gnadenfrist
-(Gesichtserkennung braucht einen Moment), minus Personen, die gerade `arriving` sind (könnten sie sein). Ohne MQTT:
-Personenzähler der Aussenkameras minus geortete Personen draussen. Attribute: Kameras, seit wann.
+**unbekannt draussen = Personen draussen − bekannte Personen, die draussen sein können** (nie negativ).
+- *Personen draussen:* Frigate-Objekte auf Aussenkameras bzw. in Aussen-Zonen (ohne bekanntes Gesicht erst nach 10 s
+  – die Gesichtserkennung braucht einen Moment) oder die Personenzähler / «Person erkannt» der Aussenkameras – der
+  grössere Wert.
+- *Bekannte, die draussen sein können* – jede erklärt eine Person: `arriving` (auch in der Ankunfts-Kulanz),
+  `leaving`, in einem Aussenbereich geortet, mit Gesicht draussen erkannt, oder gerade durch die Eingangstür
+  hereingekommen (Haltezeit der Kamera + 10 s – die Aussenkamera hält ihre Erkennung noch).
+- Der Grund nennt beides, z. B. «1 person(s) outside, 1 matched to known people who may be there: Anna (arriving)».
+  Attribute: Kameras, Zonen, seit wann.
 
 ### Haus (`sensor.…_house`, `binary_sensor.…_house_occupied`)
 *Belegt*, sobald jemand vom Haushalt daheim ist, Gäste da sind oder drinnen etwas los ist. *Leer* nur, wenn **alle**

@@ -127,6 +127,8 @@ class Timings:
     detection_hold: float = 60  # a camera's "person detected" counts this long after it ends (or drops out)
     plate_ttl: float = 300  # a recognised licence plate means "arriving" for this long
     entered_hold: float = 600  # after a confirmed entry, home is kept this long without other sources
+    arrival_grace: float = 300  # after coming home: arriving until an entrance door opened and closed (0 = off)
+    room_settle: float = 60  # a Bluetooth room must stay this long before it replaces the previous room
     memory_hold: float = 7200  # a person without trackers stays "home" this long after the last fact
     empty_settle: float = 1800  # house empty this long before learning treats activity as noise
 
@@ -232,6 +234,9 @@ class PersonResult:
     last_area: str | None = None
     distance_m: float | None = None
     recent_areas: dict[str, float] = field(default_factory=dict)  # area → last time the person was located there
+    candidate_area: str | None = None  # room a tracker reports during the arrival grace (not taken yet)
+    grace_until: float | None = None  # end of the arrival grace (None = not in it)
+    entered_at: float | None = None  # last confirmed entry through an entrance door (or own code)
     probability: int | None = None  # % that the state is right
     home_probability: int | None = None  # % that the person is at home (house or property)
     evidence: list[str] = field(default_factory=list)  # each source with its weight
