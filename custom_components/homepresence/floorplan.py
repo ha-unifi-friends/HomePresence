@@ -37,6 +37,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .plan_images import URL_RE
 
 STORAGE_KEY = f"{DOMAIN}.map"
 HISTORY_KEY = f"{DOMAIN}.map_history"
@@ -64,12 +65,14 @@ _rects = vol.All([RECT], vol.Length(max=50))
 
 
 def _local_url(value: Any) -> str | None:
-    """A background image is a file Home Assistant serves itself (`/local/…`) – nothing from elsewhere."""
+    """A background image is a file Home Assistant serves itself – `/local/…` or one uploaded in the editor."""
     if value in (None, ""):
         return None
     url = cv.string(value)
+    if URL_RE.match(url):
+        return url
     if not url.startswith("/local/") or ".." in url:
-        raise vol.Invalid("background url must start with /local/")
+        raise vol.Invalid("background url must start with /local/ or be an uploaded image")
     return url
 
 

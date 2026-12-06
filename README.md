@@ -119,13 +119,21 @@ The integration brings its own page and card – nothing extra to install. Admin
 (switch it off under *Configure → General*). To put the plan into a dashboard, add a card of type
 `custom:homepresence-floor-card` (option `floor: <floor id>`; without it the floor can be picked on the card).
 
-1. **Draw** (admins: *Edit* on the card): choose the floor and a grid of 0.25 or 0.5 m, tap the corners of the outer
-   wall, drag rectangles for your areas (several per area for an L shape; mark garden or terrace as *outdoor*), and
-   drag the *away zone* outside the house. An optional background image from `/local/…` helps to trace a plan
-   (position, metres per 100 px, opacity). Right after an area is drawn, its devices appear in a list (filter by
-   type, search, *all areas*): drag them onto the plan, or tap one and then the plan. Windows, doors and locks snap to
-   the nearest wall and move along with it. *Save* stores everything in `.storage/homepresence.map`.
-2. **View** and 3. **Calibrate** follow in the next steps (lights, people and devices live on the plan; room detection
+1. **Draw** (admins: *Edit*): choose the floor and a grid of 0.25 or 0.5 m, tap the corners of the outer wall, drag
+   rectangles for your areas – several rectangles of one area become one room (L shape); the new one stays selected so
+   it can be adjusted right away. Mark garden or terrace as *outdoor* and drag the *away zone* outside the house.
+   *Scale*: draw a line along something you know (a wall of a room) and enter its real length – the whole plan is
+   resized.
+2. **Background:** upload an image of your old plan (PNG, JPEG, WebP or SVG; stored in `.storage/homepresence_plans`
+   and shown only to logged-in users) or use a file from `/local/…`, then trace it and fix the size with *Scale*.
+3. **Import an SVG plan:** an SVG in the HomePresence format brings the outer wall, the rooms and the scale; rooms named
+   like your areas are assigned automatically. *Download the example SVG* in the editor – it describes the format for
+   an AI assistant: give it the example, your old plan and the list of your area names, and import its result.
+4. **Devices** (tool *Devices*): the devices of the room just drawn (filter by type, search, *all areas*); drag them
+   onto the plan, or tap one and then the plan. Windows, doors and locks snap to the nearest wall and move along with it.
+5. **Save** (top bar) stores everything in `.storage/homepresence.map`; every save is a version (*Versions*: the last 30
+   per floor, load one and save it to go back).
+**View** and **calibration** follow in the next steps (lights, people and devices live on the plan; room detection
    from Bluetooth samples).
 
 ### Works well with Advanced Presence Detection
@@ -160,10 +168,14 @@ wie *Gäste im Haus* und *Fremde in der Nähe*. Lokal, erklärbar, ohne Cloud.
 
 **Grundriss (Vorschau, vorerst nur Englisch):** Admins finden **Floor plan** in der Seitenleiste (abschaltbar unter *Konfigurieren →
 Allgemein*); für ein Dashboard gibt es die Karte `custom:homepresence-floor-card` – beides liefert die Integration selbst
-aus. *Bearbeiten*: Stockwerk und Raster wählen, Aussenwand antippen, Rechtecke für die Bereiche aufziehen (L-Form = mehrere,
-Garten/Terrasse = *Aussen*), Away-Zone ausserhalb des Hauses, optional ein Hintergrundbild aus `/local/…` zum
-Nachzeichnen. Nach jedem Bereich erscheinen seine Geräte in einer Liste: auf die Karte ziehen (oder antippen, dann auf die
-Karte tippen); Fenster, Türen und Schlösser rasten an der nächsten Wand ein und wandern mit ihr. Gespeichert wird in `.storage/homepresence.map`.
+aus. *Edit*: Stockwerk und Raster wählen, Aussenwand antippen, Rechtecke für die Bereiche aufziehen (mehrere eines
+Bereichs werden ein Raum, L-Form; das neue bleibt zum Anpassen gewählt), Garten/Terrasse = *Outdoor*, Away-Zone ausserhalb
+des Hauses. *Scale*: Linie über eine bekannte Strecke ziehen, echte Länge eingeben – der ganze Plan wird umgerechnet.
+Hintergrund: alten Plan hochladen (PNG, JPEG, WebP, SVG; nur für angemeldete Benutzer sichtbar) und nachzeichnen.
+*Import SVG floor plan*: ein SVG im HomePresence-Format bringt Aussenwand, Räume und Massstab mit, gleichnamige Bereiche
+werden automatisch zugeordnet – das Muster-SVG im Editor enthält die Anleitung für einen KI-Assistenten (Muster + alter
+Plan + Liste der Bereichsnamen übergeben). Werkzeug *Devices*: Geräte auf den Plan ziehen; Fenster, Türen und Schlösser
+rasten an der Wand ein. *Save* oben; jedes Speichern ist eine Version (*Versions*, die letzten 30 pro Stockwerk).
 
 Installation wie oben (Marketplace → «Add from a GitHub link», oder HACS → Benutzerdefinierte Repositories).
 Passt gut zu [Advanced Presence Detection](https://github.com/Vicingtosh/Advanced-Presence-Detection): deren

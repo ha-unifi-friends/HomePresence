@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0-beta.3
+- Floor plan editor: Save, Cancel and Versions in the top bar.
+- Every save is a version (the last 30 per floor, a deleted plan too); Versions lists them, Load puts one into the editor and Save makes it current again.
+- Drawing rooms: after a rectangle is drawn the area tool stays active with it selected, so it can be moved and resized right away – no more jump to the device list. Devices come with the Devices tool (for the room just drawn).
+- Several rectangles of one area are shown as one room with a single outline; a rectangle completely inside another is dropped on save.
+- Scale tool: draw a line along a known length (e.g. a wall), enter the real length – the whole plan is resized.
+- Background image upload (PNG, JPEG, WebP, SVG, up to 10 MB): stored in .storage/homepresence_plans, shown only to logged-in users; unused images are removed.
+- SVG import: an SVG in the HomePresence format brings the outer wall, rooms (also L shaped) and the scale; rooms named like an area are assigned automatically, the others can be picked; the SVG can become the background. The editor offers an example SVG with instructions for an AI assistant to convert an old plan.
+- The view now shows the background image too.
+
 ## 0.4.0-beta.2
 - Floor plan in the sidebar: admins find 'Floor plan' in the sidebar – the plan on a page of its own, no dashboard or card needed. Switch it off under Configure → General → Floor plan in the sidebar.
 - The floor can be picked on the plan when the card has no fixed floor.

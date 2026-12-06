@@ -14,6 +14,7 @@ from homeassistant.helpers import floor_registry as fr
 
 from .const import DOMAIN
 from .floorplan import NO_FLOOR, FloorPlans
+from .plan_images import async_register_views, cleanup, image_dir, referenced
 
 DATA_PLANS = f"{DOMAIN}_floorplans"
 PREFIX = f"{DOMAIN}/map"
@@ -43,6 +44,12 @@ def _floor_id(hass: HomeAssistant, value: Any) -> str:
     return fid
 
 
+async def _cleanup_images(hass: HomeAssistant) -> None:
+    """Uploaded backgrounds no plan and no version uses any more are removed (a replaced one stays in its versions)."""
+    store = plans(hass)
+    await hass.async_add_executor_job(cleanup, image_dir(hass), referenced(store.data, store.history))
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/get"})
 @callback
 def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -62,6 +69,7 @@ async def ws_save_floor(hass: HomeAssistant, connection: websocket_api.ActiveCon
     except vol.Invalid as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
         return
+    await _cleanup_images(hass)
     connection.send_result(msg["id"], {"floor_id": fid, "floor": floor, "rev": plans(hass).rev(fid)})
 
 
@@ -70,6 +78,7 @@ async def ws_save_floor(hass: HomeAssistant, connection: websocket_api.ActiveCon
 @websocket_api.async_response
 async def ws_delete_floor(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     deleted = await plans(hass).async_delete_floor(str(msg["floor_id"]))
+    await _cleanup_images(hass)
     if not deleted:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no plan for this floor")
         return
@@ -107,3 +116,4 @@ async def async_setup_floorplans(hass: HomeAssistant) -> None:
     hass.data[DATA_PLANS] = store
     for command in (ws_get, ws_save_floor, ws_delete_floor, ws_history, ws_version):
         websocket_api.async_register_command(hass, command)
+    async_register_views(hass)

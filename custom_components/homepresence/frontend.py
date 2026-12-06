@@ -15,6 +15,8 @@ LOGGER = logging.getLogger(__package__)
 CARD_FILE = "homepresence-floor-card.js"
 URL_BASE = f"/{DOMAIN}_files"
 CARD_URL = f"{URL_BASE}/{CARD_FILE}"
+EXAMPLE_FILE = "homepresence-floorplan-example.svg"  # import format, with instructions for an AI assistant
+EXAMPLE_URL = f"{URL_BASE}/{EXAMPLE_FILE}"
 DATA_REGISTERED = f"{DOMAIN}_frontend"
 PANEL_PATH = DOMAIN  # /homepresence
 PANEL_ELEMENT = "homepresence-floor-panel"
@@ -30,8 +32,13 @@ async def async_register_card(hass: HomeAssistant) -> None:
     from homeassistant.components.http import StaticPathConfig  # noqa: PLC0415
 
     hass.data[DATA_REGISTERED] = True
-    path = Path(__file__).parent / "frontend" / CARD_FILE
-    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(path), False)])
+    folder = Path(__file__).parent / "frontend"
+    await hass.http.async_register_static_paths(
+        [
+            StaticPathConfig(CARD_URL, str(folder / CARD_FILE), False),
+            StaticPathConfig(EXAMPLE_URL, str(folder / EXAMPLE_FILE), False),
+        ]
+    )
     if "frontend" not in hass.config.components:
         return
     from homeassistant.components.frontend import add_extra_js_url  # noqa: PLC0415

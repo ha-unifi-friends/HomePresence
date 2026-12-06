@@ -9,6 +9,8 @@ var __hpLit=(()=>{var L=Object.defineProperty;var mt=Object.getOwnPropertyDescri
 const { LitElement, html, css, svg, nothing } = __hpLit;
 
 const NO_FLOOR = "_none";
+const UPLOAD_URL = "/api/homepresence/plan_image";
+const EXAMPLE_URL = "/homepresence_files/homepresence-floorplan-example.svg";
 const WS = "homepresence/map";
 const CARD = "homepresence-floor-card";
 const MIN_EXTENT = { w: 20, h: 12 };
@@ -64,7 +66,24 @@ const TEXT = {
     outdoor: "Outdoor",
     remove: "Remove",
     background: "Background image",
-    bg_url: "Image (/local/…)",
+    bg_url: "or path (/local/…)",
+    upload_bg: "Upload image…",
+    uploading: "Uploading …",
+    bg_failed: "The background image could not be loaded.",
+    import_svg: "Import SVG floor plan",
+    import_hint:
+      "An SVG in the HomePresence format brings the outer wall, the rooms and the scale. Rooms named like your areas are assigned automatically.",
+    example: "Download the example SVG (with instructions for an AI assistant)",
+    import_choose: "Choose SVG file…",
+    import_found: "{rooms} rooms found, {matched} assigned to an area. Scale: {scale}.",
+    import_room: "Room in the SVG",
+    skip: "– skip –",
+    import_outline: "Replace the outer wall",
+    import_bg: "Use the SVG as background",
+    import_apply: "Import",
+    imported: "Imported {rooms} rooms. Check the plan, then save.",
+    import_none: "No HomePresence data in this SVG (data-hp=\"room\" …) – see the example.",
+    approx: "not rectangular – imported as its bounding box",
     bg_scale: "m per 100 px",
     bg_opacity: "Opacity",
     away: "Away",
@@ -134,7 +153,24 @@ const TEXT = {
     outdoor: "Aussen",
     remove: "Entfernen",
     background: "Hintergrundbild",
-    bg_url: "Bild (/local/…)",
+    bg_url: "oder Pfad (/local/…)",
+    upload_bg: "Bild hochladen…",
+    uploading: "Wird hochgeladen …",
+    bg_failed: "Das Hintergrundbild konnte nicht geladen werden.",
+    import_svg: "SVG-Grundriss importieren",
+    import_hint:
+      "Ein SVG im HomePresence-Format bringt Aussenwand, Räume und Massstab mit. Räume mit dem Namen eines Bereichs werden automatisch zugeordnet.",
+    example: "Muster-SVG herunterladen (mit Anleitung für einen KI-Assistenten)",
+    import_choose: "SVG-Datei wählen…",
+    import_found: "{rooms} Räume gefunden, {matched} einem Bereich zugeordnet. Massstab: {scale}.",
+    import_room: "Raum im SVG",
+    skip: "– überspringen –",
+    import_outline: "Aussenwand ersetzen",
+    import_bg: "SVG als Hintergrund verwenden",
+    import_apply: "Importieren",
+    imported: "{rooms} Räume importiert. Plan prüfen, dann speichern.",
+    import_none: "Keine HomePresence-Daten in diesem SVG (data-hp=\"room\" …) – siehe Muster.",
+    approx: "nicht rechteckig – als umgebendes Rechteck übernommen",
     bg_scale: "m pro 100 px",
     bg_opacity: "Deckkraft",
     away: "Weg",
@@ -272,6 +308,186 @@ function scaleFloor(floor, f) {
   return floor;
 }
 
+// ------------------------------------------------------------------------------------------------ SVG import
+// Format (see the example SVG): data-hp="outline" polygon, data-hp="room" rect / polygon / group of rects with
+// data-hp-name, data-hp-outdoor="true", data-hp="away" rect, data-hp="scale" line with data-hp-length (metres),
+// root data-hp-unit="cm" | "mm" | "m" (default cm).
+const SVG_NS = "http://www.w3.org/2000/svg";
+const SVG_KEEP = new Set(["svg", "g", "rect", "polygon", "polyline", "line", "title"]);
+const UNITS = { m: 1, cm: 0.01, mm: 0.001 };
+
+/** Only shapes, their geometry and data-hp attributes – no scripts, styles, links or event handlers. */
+function cleanSvg(el) {
+  const tag = el.localName;
+  if (!SVG_KEEP.has(tag)) return null;
+  const out = document.createElementNS(SVG_NS, tag);
+  for (const a of el.attributes) {
+    if (/^(x|y|width|height|x1|y1|x2|y2|points|transform|viewBox|id)$/.test(a.name) || a.name.startsWith("data-hp"))
+      out.setAttribute(a.name, a.value);
+  }
+  if (tag === "title") out.textContent = el.textContent;
+  else for (const c of el.children) {
+    const k = cleanSvg(c);
+    if (k) out.appendChild(k);
+  }
+  return out;
+}
+
+const norm = (t) =>
+  String(t || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+function inPolygon(pts, x, y) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i];
+    const [xj, yj] = pts[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** A polygon with only horizontal and vertical edges → rectangles (cells merged per row, rows merged). */
+function polygonRects(pts) {
+  const xs = [...new Set(pts.map((p) => p[0]))].sort((a, b) => a - b);
+  const ys = [...new Set(pts.map((p) => p[1]))].sort((a, b) => a - b);
+  const rows = [];
+  for (let j = 0; j < ys.length - 1; j++) {
+    const row = [];
+    for (let i = 0; i < xs.length - 1; i++) {
+      if (!inPolygon(pts, (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2)) continue;
+      const last = row[row.length - 1];
+      if (last && last.x + last.w === xs[i]) last.w = xs[i + 1] - last.x;
+      else row.push({ x: xs[i], y: ys[j], w: xs[i + 1] - xs[i], h: ys[j + 1] - ys[j] });
+    }
+    rows.push(row);
+  }
+  const out = [];
+  for (const row of rows)
+    for (const r of row) {
+      const above = out.find((o) => o.x === r.x && o.w === r.w && o.y + o.h === r.y);
+      if (above) above.h += r.h;
+      else out.push({ ...r });
+    }
+  return out;
+}
+
+const rectilinear = (pts) =>
+  pts.every((p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    return Math.abs(p[0] - q[0]) < 1e-6 || Math.abs(p[1] - q[1]) < 1e-6;
+  });
+
+/** Reads an SVG in the HomePresence format. Returns rooms etc. in metres (plan origin = top left of the content). */
+function parsePlanSvg(text) {
+  const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+  const src = doc.documentElement;
+  if (!src || src.localName !== "svg" || doc.querySelector("parsererror")) return null;
+  const root = cleanSvg(src);
+  const vb = (root.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number);
+  const box =
+    vb.length === 4 && vb.every(Number.isFinite)
+      ? { x: vb[0], y: vb[1], w: vb[2], h: vb[3] }
+      : { x: 0, y: 0, w: parseFloat(root.getAttribute("width")) || 1000, h: parseFloat(root.getAttribute("height")) || 1000 };
+  root.setAttribute("viewBox", `${box.x} ${box.y} ${box.w} ${box.h}`);
+  root.setAttribute("width", box.w);
+  root.setAttribute("height", box.h);
+  // measured in the page (hidden), so transforms and nested groups are taken into account
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none";
+  host.appendChild(root);
+  document.body.appendChild(host);
+  try {
+    const inv = root.getScreenCTM().inverse();
+    const map = (el) => {
+      const m = inv.multiply(el.getScreenCTM());
+      return { f: (x, y) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f], straight: Math.abs(m.b) < 1e-9 && Math.abs(m.c) < 1e-9 };
+    };
+    const warnings = [];
+    const shapeRects = (el, name) => {
+      const t = map(el);
+      let pts;
+      if (el.localName === "rect") {
+        const [x, y, w, h] = ["x", "y", "width", "height"].map((k) => parseFloat(el.getAttribute(k)) || 0);
+        pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([a, b]) => t.f(a, b));
+      } else if (el.localName === "polygon" || el.localName === "polyline") {
+        const n = (el.getAttribute("points") || "").trim().split(/[\s,]+/).map(Number);
+        pts = [];
+        for (let i = 0; i + 1 < n.length; i += 2) pts.push(t.f(n[i], n[i + 1]));
+      } else return [];
+      if (pts.length < 3) return [];
+      if (rectilinear(pts)) return polygonRects(pts);
+      warnings.push(`${name}: ${"approx"}`);
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      const x = Math.min(...xs);
+      const y = Math.min(...ys);
+      return [{ x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }];
+    };
+    const nameOf = (el) =>
+      el.getAttribute("data-hp-name") || (el.querySelector(":scope > title") || {}).textContent || el.getAttribute("id") || "";
+    let outline = [];
+    const ol = root.querySelector('[data-hp="outline"]');
+    if (ol && ol.getAttribute("points")) {
+      const t = map(ol);
+      const n = ol.getAttribute("points").trim().split(/[\s,]+/).map(Number);
+      for (let i = 0; i + 1 < n.length; i += 2) outline.push(t.f(n[i], n[i + 1]));
+    } else if (ol && ol.localName === "rect") outline = shapeRects(ol, "outline").flatMap((r) => [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]]);
+    const rooms = [];
+    for (const el of root.querySelectorAll('[data-hp="room"]')) {
+      if (el.parentElement && el.parentElement.closest('[data-hp="room"]')) continue; // part of a room group
+      const name = nameOf(el).trim();
+      const parts = el.localName === "g" ? [...el.querySelectorAll("rect, polygon, polyline")] : [el];
+      const rects = parts.flatMap((p) => shapeRects(p, name));
+      if (rects.length) rooms.push({ name, outdoor: el.getAttribute("data-hp-outdoor") === "true", rects });
+    }
+    const away = [...root.querySelectorAll('[data-hp="away"]')].flatMap((el) => shapeRects(el, "away"));
+    // scale: a line of known length wins over the unit
+    let f = UNITS[(src.getAttribute("data-hp-unit") || "cm").toLowerCase()] || 0.01;
+    let scaleFrom = src.getAttribute("data-hp-unit") || "cm";
+    const line = root.querySelector('[data-hp="scale"]');
+    if (line && Number(line.getAttribute("data-hp-length")) > 0) {
+      const t = map(line);
+      const [a, b] = [
+        t.f(+line.getAttribute("x1") || 0, +line.getAttribute("y1") || 0),
+        t.f(+line.getAttribute("x2") || 0, +line.getAttribute("y2") || 0),
+      ];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len > 0) {
+        f = Number(line.getAttribute("data-hp-length")) / len;
+        scaleFrom = `${line.getAttribute("data-hp-length")} m line`;
+      }
+    }
+    const all = [...outline, ...rooms.flatMap((r) => r.rects.flatMap((q) => [[q.x, q.y]])), ...away.map((q) => [q.x, q.y])];
+    if (!all.length) return { empty: true };
+    const min = { x: Math.min(...all.map((p) => p[0])), y: Math.min(...all.map((p) => p[1])) };
+    const mp = ([x, y]) => [r2((x - min.x) * f), r2((y - min.y) * f)];
+    const mr = (q) => ({ x: r2((q.x - min.x) * f), y: r2((q.y - min.y) * f), w: r2(q.w * f), h: r2(q.h * f) });
+    return {
+      outline: outline.map(mp),
+      rooms: rooms.map((r) => ({ ...r, rects: r.rects.map(mr).filter((q) => q.w >= 0.05 && q.h >= 0.05) })),
+      away: away.map(mr),
+      warnings,
+      scaleFrom,
+      // where the SVG itself lies on the plan when used as background (1 px of the image = 1 SVG unit)
+      background: { x: r2((box.x - min.x) * f), y: r2((box.y - min.y) * f), scale: Math.round(f * 100 * 10000) / 10000, w: box.w, h: box.h },
+    };
+  } finally {
+    host.remove();
+  }
+}
+
+/** The original SVG with a pixel size (1 px = 1 unit), so it can be placed exactly as background. */
+function sizedSvg(text, w, h) {
+  const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+  doc.documentElement.setAttribute("width", w);
+  doc.documentElement.setAttribute("height", h);
+  return new XMLSerializer().serializeToString(doc);
+}
+
 // ------------------------------------------------------------------------------------------------ walls
 const WALL_SNAP_M = 0.5; // windows and doors snap to a wall this close
 const OPENING_BAR_M = 0.8; // drawn length of a window or door on its wall
@@ -397,6 +613,9 @@ class HomePresenceFloorCard extends LitElement {
     _msg: { state: true },
     _history: { state: true },
     _measure: { state: true },
+    _import: { state: true },
+    _busy: { state: true },
+    _bgHref: { state: true },
     _realLength: { state: true },
     _error: { state: true },
     _bgSize: { state: true },
@@ -434,6 +653,10 @@ class HomePresenceFloorCard extends LitElement {
     this._history = null;
     this._measure = null;
     this._realLength = "";
+    this._import = null;
+    this._busy = false;
+    this._bgHref = null;
+    this._bgUrl = undefined;
   }
 
   static getStubConfig(hass) {
@@ -459,6 +682,12 @@ class HomePresenceFloorCard extends LitElement {
 
   updated(changed) {
     if (changed.has("hass") && this.hass && !this._map && !this._loading && !this._error) this._load();
+    if (this._map && !this._edit) {
+      // the view shows the background of the floor it shows
+      const floor = this._map.floors[this._floorId];
+      const url = (floor && floor.background && floor.background.url) || null;
+      if (url !== this._bgUrl) this._loadBg(url);
+    }
   }
 
   async _load() {
@@ -549,8 +778,8 @@ class HomePresenceFloorCard extends LitElement {
             </defs>
             <rect x="0" y="0" width=${w} height=${h} fill="url(#hp-grid-m)" />`
           : nothing}
-        ${bg && bg.url && this._bgSize
-          ? svg`<image href=${bg.url} x=${bg.x} y=${bg.y} width=${(this._bgSize.w * bg.scale) / 100}
+        ${bg && bg.url && this._bgSize && this._bgHref
+          ? svg`<image href=${this._bgHref || ""} x=${bg.x} y=${bg.y} width=${(this._bgSize.w * bg.scale) / 100}
               height=${(this._bgSize.h * bg.scale) / 100} opacity=${bg.opacity} preserveAspectRatio="none" />`
           : nothing}
         ${floor.outline.length >= 2
@@ -767,8 +996,16 @@ class HomePresenceFloorCard extends LitElement {
             <button class="small danger" @click=${this._removeSel}>${this._t("remove")}</button>
           </div>`
         : nothing}
-      <details class="panel">
+      ${this._renderImport()}
+      <details class="panel" ?open=${!!bg.url}>
         <summary>${this._t("background")}</summary>
+        <div class="toolbar">
+          <label class="filebtn ${this._busy ? "busy" : ""}">${this._busy ? this._t("uploading") : this._t("upload_bg")}
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" ?disabled=${this._busy}
+              @change=${this._uploadBg} />
+          </label>
+          ${bg.url ? html`<button class="small danger" @click=${() => this._setBg("url", "")}>${this._t("remove")}</button>` : nothing}
+        </div>
         <label class="wide">${this._t("bg_url")}
           <input type="text" .value=${bg.url || ""} placeholder="/local/plan.png" @change=${(e) => this._setBg("url", e.target.value)} />
         </label>
@@ -986,6 +1223,13 @@ class HomePresenceFloorCard extends LitElement {
   }
 
   _setTool(t) {
+    if (t === "place") {
+      // the devices of the room just worked on: the selected one, else the area chosen for drawing
+      const s = this._sel;
+      const area = s && s.group === "area" && this._draft.areas[s.gi] ? this._draft.areas[s.gi].area_id : this._areaId;
+      if (area) this._listArea = area;
+      this._allAreas = false;
+    }
     this._tool = t;
     this._measure = null;
     this._realLength = "";
@@ -1038,15 +1282,200 @@ class HomePresenceFloorCard extends LitElement {
     this._draft = { ...this._draft };
   }
 
-  _loadBg(url) {
+  /** Uploaded images need the login: fetched with the token and shown from a local blob URL. */
+  async _loadBg(url) {
+    url = url || null;
+    this._bgUrl = url;
     this._bgSize = null;
+    if (this._bgHref && this._bgHref.startsWith("blob:")) URL.revokeObjectURL(this._bgHref);
+    this._bgHref = null;
     if (!url) return;
+    let href = url;
+    if (url.startsWith("/api/")) {
+      try {
+        const res = await this.hass.fetchWithAuth(url);
+        if (!res.ok) throw new Error(String(res.status));
+        href = URL.createObjectURL(await res.blob());
+      } catch (_err) {
+        if (this._bgUrl === url) this._msg = { text: this._t("bg_failed"), error: true };
+        return;
+      }
+      if (this._bgUrl !== url) {
+        URL.revokeObjectURL(href);
+        return;
+      }
+    }
     const img = new Image();
     img.onload = () => {
-      if (this._draft && this._draft.background.url === url) this._bgSize = { w: img.naturalWidth, h: img.naturalHeight };
-      else if (!this._edit) this._bgSize = { w: img.naturalWidth, h: img.naturalHeight };
+      if (this._bgUrl !== url) return;
+      this._bgHref = href;
+      this._bgSize = { w: img.naturalWidth || 1000, h: img.naturalHeight || 1000 };
     };
-    img.src = url;
+    img.onerror = () => {
+      if (this._bgUrl === url) this._msg = { text: this._t("bg_failed"), error: true };
+    };
+    img.src = href;
+  }
+
+  async _upload(blob, filename) {
+    const form = new FormData();
+    form.append("file", blob, filename);
+    const res = await this.hass.fetchWithAuth(UPLOAD_URL, { method: "POST", body: form });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.message || `HTTP ${res.status}`);
+    return body.url;
+  }
+
+  async _uploadBg(ev) {
+    const file = ev.target.files && ev.target.files[0];
+    ev.target.value = "";
+    if (!file) return;
+    this._busy = true;
+    this._msg = { text: this._t("uploading") };
+    try {
+      const url = await this._upload(file, file.name);
+      this._draft.background.url = url;
+      this._loadBg(url);
+      this._changed();
+    } catch (err) {
+      this._msg = { text: (err && err.message) || String(err), error: true };
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  async _importFile(ev) {
+    const file = ev.target.files && ev.target.files[0];
+    ev.target.value = "";
+    if (!file) return;
+    const text = await file.text();
+    let plan = null;
+    try {
+      plan = parsePlanSvg(text);
+    } catch (_err) {
+      plan = null;
+    }
+    if (!plan || plan.empty || (!plan.rooms.length && !plan.outline.length)) {
+      this._import = null;
+      this._msg = { text: this._t("import_none"), error: true };
+      return;
+    }
+    const here = this._meta.areas.filter((a) => a.floor_id === this._floorId);
+    const rest = this._meta.areas.filter((a) => a.floor_id !== this._floorId);
+    const match = (name) => {
+      const n = norm(name);
+      if (!n) return "";
+      const hit = [...here, ...rest].find((a) => norm(a.name) === n || norm(a.area_id) === n);
+      return hit ? hit.area_id : "";
+    };
+    this._import = {
+      plan,
+      text,
+      assign: plan.rooms.map((r) => match(r.name)),
+      outline: plan.outline.length >= 3,
+      background: true,
+    };
+    this._msg = null;
+  }
+
+  async _applyImport() {
+    const imp = this._import;
+    if (!imp) return;
+    const d = clone(this._draft);
+    const { plan } = imp;
+    const areas = new Map();
+    plan.rooms.forEach((room, i) => {
+      const id = imp.assign[i];
+      if (!id) return;
+      const a = areas.get(id) || { area_id: id, outdoor: room.outdoor, rects: [] };
+      a.rects.push(...room.rects);
+      a.outdoor = a.outdoor || room.outdoor;
+      areas.set(id, a);
+    });
+    d.areas = [...d.areas.filter((a) => !areas.has(a.area_id)), ...areas.values()];
+    if (imp.outline) d.outline = plan.outline;
+    if (plan.away.length) d.virtual_zones = [{ type: "away", rects: plan.away }];
+    for (const pin of Object.values(d.pins)) {
+      // wall positions of replaced walls and rooms no longer fit: keep the pins where they are
+      const m = pin.wall && pin.wall.match(/^area:(.+):\d+:[nesw]$/);
+      if (pin.wall && ((imp.outline && pin.wall.startsWith("outline:")) || (m && areas.has(m[1])))) {
+        delete pin.wall;
+        delete pin.offset;
+      }
+    }
+    this._busy = true;
+    try {
+      if (imp.background) {
+        const b = plan.background;
+        const sized = sizedSvg(imp.text, b.w, b.h);
+        const url = await this._upload(new Blob([sized], { type: "image/svg+xml" }), "plan.svg");
+        d.background = { url, x: b.x, y: b.y, scale: b.scale, opacity: d.background.opacity || 0.4 };
+      }
+      this._draft = d;
+      this._sel = null;
+      this._import = null;
+      this._loadBg(d.background.url);
+      this._changed();
+      this._msg = { text: this._t("imported", { rooms: areas.size }) };
+    } catch (err) {
+      this._msg = { text: (err && err.message) || String(err), error: true };
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  _renderImport() {
+    const imp = this._import;
+    const areaOpts = (sel) => html`
+      <option value="" ?selected=${!sel}>${this._t("skip")}</option>
+      ${this._meta.areas.map((a) => html`<option value=${a.area_id} ?selected=${a.area_id === sel}>${a.name}</option>`)}
+    `;
+    return html`<details class="panel" ?open=${!!imp}>
+      <summary>${this._t("import_svg")}</summary>
+      <div class="hint">${this._t("import_hint")}</div>
+      <div class="toolbar">
+        <label class="filebtn">${this._t("import_choose")}
+          <input type="file" accept=".svg,image/svg+xml" @change=${this._importFile} />
+        </label>
+        <a href=${EXAMPLE_URL} download="homepresence-floorplan-example.svg" target="_blank">${this._t("example")}</a>
+      </div>
+      ${imp
+        ? html`<div class="hint">
+              ${this._t("import_found", {
+                rooms: imp.plan.rooms.length,
+                matched: imp.assign.filter(Boolean).length,
+                scale: imp.plan.scaleFrom,
+              })}
+            </div>
+            <table class="import">
+              <tr><th>${this._t("import_room")}</th><th>${this._t("area")}</th></tr>
+              ${imp.plan.rooms.map(
+                (r, i) => html`<tr>
+                  <td>${r.name || "?"}${r.outdoor ? html` <span class="tag">${this._t("outdoor")}</span>` : nothing}</td>
+                  <td>
+                    <select @change=${(e) => {
+                      imp.assign[i] = e.target.value;
+                      this._import = { ...imp };
+                    }}>${areaOpts(imp.assign[i])}</select>
+                  </td>
+                </tr>`,
+              )}
+            </table>
+            ${imp.plan.warnings.length
+              ? html`<div class="hint">${imp.plan.warnings.map((w) => w.replace("approx", this._t("approx"))).join(" · ")}</div>`
+              : nothing}
+            <div class="toolbar">
+              ${imp.plan.outline.length >= 3
+                ? html`<label class="check"><input type="checkbox" .checked=${imp.outline}
+                    @change=${(e) => (this._import = { ...imp, outline: e.target.checked })} />${this._t("import_outline")}</label>`
+                : nothing}
+              <label class="check"><input type="checkbox" .checked=${imp.background}
+                @change=${(e) => (this._import = { ...imp, background: e.target.checked })} />${this._t("import_bg")}</label>
+              <button class="primary small" ?disabled=${this._busy} @click=${this._applyImport}>${this._t("import_apply")}</button>
+              <button class="small" @click=${() => (this._import = null)}>${this._t("cancel")}</button>
+            </div>`
+        : nothing}
+    </details>`;
   }
 
   _setBg(key, value) {
@@ -1775,6 +2204,33 @@ class HomePresenceFloorCard extends LitElement {
     .dirty {
       color: var(--warning-color, #ff9800);
       font-size: 0.85em;
+    }
+    label.filebtn {
+      display: inline-block;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--primary-color, #03a9f4);
+      color: var(--primary-color, #03a9f4);
+      cursor: pointer;
+    }
+    label.filebtn input {
+      display: none;
+    }
+    label.filebtn.busy {
+      opacity: 0.6;
+    }
+    a {
+      color: var(--primary-color, #03a9f4);
+    }
+    table.import {
+      border-collapse: collapse;
+      margin: 6px 0;
+    }
+    table.import th,
+    table.import td {
+      text-align: left;
+      padding: 3px 10px 3px 0;
+      font-size: 0.9em;
     }
     input.len {
       width: 6em;

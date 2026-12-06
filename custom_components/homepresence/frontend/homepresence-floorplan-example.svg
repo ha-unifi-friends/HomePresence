@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  HomePresence floor plan – example and format description.
+
+  INSTRUCTIONS FOR AN AI ASSISTANT
+  ================================
+  You are given (1) this example file and (2) an old floor plan of a home (image, PDF, sketch or another SVG).
+  Produce ONE new SVG file for ONE floor of that home, in exactly the format of this example, so that the
+  Home Assistant integration "HomePresence" can import it. Rules:
+
+  1. Units: user units are CENTIMETRES. Keep data-hp-unit="cm" on the root <svg>. viewBox="0 0 W H" covers the
+     whole floor (plus any garden or terrace you draw) with the top-left corner of the house near 0,0.
+     Use real dimensions from the plan (dimension lines, scale bar, known room sizes). If the plan has no
+     dimensions, estimate them from a known size (a door is about 90 cm wide, a bed 200 cm long) and ALSO
+     add the scale line from rule 6 with your best known length.
+  2. Outer wall: one <polygon data-hp="outline" points="x,y x,y …"/> along the OUTSIDE of the outer walls,
+     corners in order (clockwise), no repeated first point.
+  3. Rooms: every room is either
+       <rect data-hp="room" data-hp-name="Kitchen" x=".." y=".." width=".." height=".."/>
+     or, for an L shaped or other non-rectangular room, a group of rectangles that together form the room:
+       <g data-hp="room" data-hp-name="Living room"> <rect …/> <rect …/> </g>
+     Rectangles of one room may touch or overlap; they become one room. Only axis-aligned rectangles
+     (no rotation, no transform attribute). A rectilinear <polygon data-hp="room" …> is accepted as well.
+     Draw rooms on the INSIDE of the walls; leave the wall thickness between neighbouring rooms.
+  4. Names: data-hp-name must be EXACTLY the name of the matching area in Home Assistant (the user can give
+     you the list of area names). Rooms whose name matches are assigned automatically on import; the others
+     can be assigned by hand. Garden, terrace, balcony: add data-hp-outdoor="true".
+  5. Optional: one <rect data-hp="away" …/> outside the house – the place where people who are away are shown.
+  6. Optional but recommended: one scale line <line data-hp="scale" data-hp-length="5.00" x1 y1 x2 y2/>
+     whose length in METRES is known (e.g. a dimensioned wall). If present it defines the scale on import.
+  7. Everything else (wall drawings, doors, windows, furniture, <text> labels, styles) is allowed and only
+     shown as the background picture. No <script>, no external images or fonts, no foreignObject.
+  8. Output only the SVG file, valid XML, UTF-8.
+
+  The rooms below are fictitious; replace everything with the real home.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 1100" width="1500" height="1100" data-hp-unit="cm">
+  <title>HomePresence floor plan – example (ground floor)</title>
+  <desc>HomePresence import format. Units cm. data-hp="outline" = outer wall, data-hp="room" + data-hp-name =
+    room named like the Home Assistant area (rect, group of rects, or rectilinear polygon), data-hp-outdoor="true" =
+    outside area, data-hp="away" = away zone, data-hp="scale" + data-hp-length (metres) = scale line. See the
+    comment at the top of this file for the full instructions for an AI assistant.</desc>
+  <style>
+    .wall { fill: none; stroke: #333; stroke-width: 20; stroke-linejoin: miter; }
+    [data-hp="room"], [data-hp="room"] rect { fill: #e3f2fd; stroke: #90caf9; stroke-width: 2; }
+    [data-hp-outdoor="true"], [data-hp-outdoor="true"] rect { fill: #e8f5e9; stroke: #a5d6a7; }
+    [data-hp="away"] { fill: #f5f5f5; stroke: #bbb; stroke-dasharray: 12 8; stroke-width: 2; }
+    [data-hp="scale"] { stroke: #e65100; stroke-width: 6; }
+    text { font: 34px sans-serif; fill: #333; text-anchor: middle; }
+    .small { font-size: 24px; fill: #e65100; }
+  </style>
+
+  <!-- outer wall, outside edge -->
+  <polygon data-hp="outline" class="wall" points="0,0 1000,0 1000,800 0,800" />
+
+  <!-- rooms (inside the walls; 10 cm half walls left between them) -->
+  <g data-hp="room" data-hp-name="Living room">
+    <rect x="10" y="10" width="580" height="380" />
+    <rect x="10" y="390" width="300" height="200" />
+  </g>
+  <rect data-hp="room" data-hp-name="Kitchen" x="610" y="10" width="380" height="380" />
+  <rect data-hp="room" data-hp-name="Hallway" x="330" y="410" width="260" height="380" />
+  <rect data-hp="room" data-hp-name="Bathroom" x="10" y="610" width="300" height="180" />
+  <rect data-hp="room" data-hp-name="Bedroom" x="610" y="410" width="380" height="380" />
+
+  <!-- outside -->
+  <rect data-hp="room" data-hp-name="Garden" data-hp-outdoor="true" x="0" y="830" width="1000" height="250" />
+  <rect data-hp="away" x="1100" y="20" width="380" height="380" />
+
+  <!-- scale line: the kitchen is 3.80 m wide -->
+  <line data-hp="scale" data-hp-length="3.80" x1="610" y1="60" x2="990" y2="60" />
+
+  <!-- labels and drawings: background only -->
+  <text x="300" y="200">Living room</text>
+  <text x="800" y="200">Kitchen</text>
+  <text x="460" y="600">Hallway</text>
+  <text x="160" y="700">Bathroom</text>
+  <text x="800" y="600">Bedroom</text>
+  <text x="500" y="960">Garden</text>
+  <text x="1290" y="210">Away</text>
+  <text class="small" x="800" y="45">3.80 m</text>
+</svg>
