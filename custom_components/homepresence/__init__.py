@@ -22,6 +22,8 @@ from .const import (
 )
 from .coordinator import PresenceConfigEntry, PresenceCoordinator
 from .explain import explain
+from .frontend import async_register_card
+from .websocket import async_setup_floorplans
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -39,6 +41,9 @@ SUGGESTION_SCHEMA = vol.Schema(
 
 
 async def async_setup(hass: HomeAssistant, _config: dict[str, Any]) -> bool:
+    await async_setup_floorplans(hass)
+    await async_register_card(hass)
+
     async def handle(call: ServiceCall) -> None:
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
         if not entries:

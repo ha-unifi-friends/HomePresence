@@ -1,0 +1,146 @@
+"""Floor plan: storage, WebSocket API, rights and the card file served by the integration."""
+
+from __future__ import annotations
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import floor_registry as fr
+from homeassistant.setup import async_setup_component
+
+from custom_components.homepresence.floorplan import STORAGE_KEY, FloorPlans, normalize, valid_floor
+from custom_components.homepresence.frontend import CARD_URL
+
+from .test_integration import _setup
+
+FLOOR = {
+    "outline": [[0, 0], [12, 0], [12, 8], [0, 8]],
+    "background": {"url": "/local/plan.png", "x": 0.5, "y": 0, "scale": 2, "opacity": 0.3},
+    "areas": [
+        {"area_id": "area_a", "outdoor": False, "rects": [{"x": 1, "y": 1, "w": 4, "h": 3}]},
+        {"area_id": "area_b", "rects": [{"x": 5, "y": 1, "w": 4, "h": 3}, {"x": 5, "y": 4, "w": 2, "h": 3}]},
+    ],
+    "virtual_zones": [{"type": "away", "rects": [{"x": 14, "y": 1, "w": 4, "h": 4}]}],
+    "pins": {"light.lamp_1": {"x": 2.123, "y": 3}},
+}
+
+
+def _registry(hass: HomeAssistant) -> str:
+    floor = fr.async_get(hass).async_create("Floor A", level=1)
+    ar.async_get(hass).async_create("Area A", floor_id=floor.floor_id)
+    ar.async_get(hass).async_create("Area C")  # no floor
+    return floor.floor_id
+
+
+def test_valid_floor_defaults_rounding_and_merge():
+    f = valid_floor(
+        {
+            "areas": [
+                {"area_id": "area_a", "rects": [{"x": 1.234, "y": 0, "w": 1, "h": 1}]},
+                {"area_id": "area_a", "rects": [{"x": 3, "y": 0, "w": 1, "h": 1}]},
+                {"area_id": "area_b", "rects": []},
+            ]
+        }
+    )
+    assert f["background"] == {"url": None, "x": 0.0, "y": 0.0, "scale": 1.0, "opacity": 0.4}
+    assert f["outline"] == [] and f["virtual_zones"] == [] and f["pins"] == {}
+    assert len(f["areas"]) == 1 and len(f["areas"][0]["rects"]) == 2  # one area, two rects (L shape)
+    assert f["areas"][0]["rects"][0]["x"] == 1.23
+
+
+def test_normalize_older_or_broken_data():
+    out = normalize({"floors": {"floor_a": {"outline": [[0, 0], [1, 0]]}, "floor_b": {"areas": "nonsense"}}})
+    assert out["version"] == 1 and out["scanners"] == {} and out["samples"] == []
+    assert set(out["floors"]) == {"floor_a"}  # a broken floor is dropped, not fatal
+    assert out["floors"]["floor_a"]["areas"] == []
+    assert normalize(None)["floors"] == {}
+
+
+async def test_store_survives_restart(hass: HomeAssistant, hass_storage) -> None:
+    plans = FloorPlans(hass)
+    await plans.async_load()
+    await plans.async_save_floor("floor_a", FLOOR)
+    assert hass_storage[STORAGE_KEY]["data"]["floors"]["floor_a"]["pins"]["light.lamp_1"] == {"x": 2.12, "y": 3.0}
+    again = FloorPlans(hass)  # a new Home Assistant run reads the same file
+    await again.async_load()
+    assert again.data["floors"]["floor_a"]["areas"][1]["rects"][1] == {"x": 5.0, "y": 4.0, "w": 2.0, "h": 3.0}
+
+
+async def test_store_loads_partial_data(hass: HomeAssistant, hass_storage) -> None:
+    hass_storage[STORAGE_KEY] = {"version": 1, "key": STORAGE_KEY, "data": {"floors": {"f": {"outline": []}}}}
+    plans = FloorPlans(hass)
+    await plans.async_load()
+    assert plans.data["floors"]["f"]["background"]["opacity"] == 0.4
+    assert plans.data["samples"] == []
+
+
+async def test_ws_get_save_delete(hass: HomeAssistant, hass_ws_client) -> None:
+    floor_id = _registry(hass)
+    await _setup(hass)
+    ws = await hass_ws_client(hass)
+
+    await ws.send_json({"id": 1, "type": "homepresence/map/get"})
+    res = (await ws.receive_json())["result"]
+    assert res["map"]["floors"] == {}
+    assert res["floors"] == [{"floor_id": floor_id, "name": "Floor A", "level": 1}]
+    by_name = {a["name"]: a for a in res["areas"]}
+    assert by_name["Area A"]["floor_id"] == floor_id
+    assert by_name["Area C"]["floor_id"] == "_none"  # offered under "without floor"
+
+    await ws.send_json({"id": 2, "type": "homepresence/map/save_floor", "floor_id": floor_id, "floor": FLOOR})
+    msg = await ws.receive_json()
+    assert msg["success"], msg
+    assert msg["result"]["floor"]["background"]["url"] == "/local/plan.png"
+
+    await ws.send_json({"id": 3, "type": "homepresence/map/save_floor", "floor_id": "_none", "floor": {}})
+    assert (await ws.receive_json())["success"]
+
+    await ws.send_json({"id": 4, "type": "homepresence/map/get"})
+    floors = (await ws.receive_json())["result"]["map"]["floors"]
+    assert set(floors) == {floor_id, "_none"}
+
+    await ws.send_json({"id": 5, "type": "homepresence/map/delete_floor", "floor_id": "_none"})
+    assert (await ws.receive_json())["success"]
+    await ws.send_json({"id": 6, "type": "homepresence/map/delete_floor", "floor_id": "_none"})
+    assert (await ws.receive_json())["error"]["code"] == "not_found"
+
+
+async def test_ws_save_rejects_bad_input(hass: HomeAssistant, hass_ws_client) -> None:
+    floor_id = _registry(hass)
+    await _setup(hass)
+    ws = await hass_ws_client(hass)
+    bad = [
+        ("unknown_floor", {}),
+        (floor_id, {"background": {"url": "https://example.com/x.png"}}),  # only files HA serves itself
+        (floor_id, {"background": {"url": "/local/../secrets.yaml"}}),
+        (floor_id, {"areas": [{"area_id": "a", "rects": [{"x": 0, "y": 0, "w": -1, "h": 1}]}]}),
+        (floor_id, {"virtual_zones": [{"type": "street", "rects": []}]}),
+        (floor_id, {"pins": {"not an entity": {"x": 0, "y": 0}}}),
+    ]
+    for i, (fid, floor) in enumerate(bad, start=1):
+        await ws.send_json({"id": i, "type": "homepresence/map/save_floor", "floor_id": fid, "floor": floor})
+        msg = await ws.receive_json()
+        assert not msg["success"], (fid, floor)
+        assert msg["error"]["code"] == "invalid_format"
+
+
+async def test_ws_writing_needs_admin(hass: HomeAssistant, hass_ws_client, hass_read_only_access_token) -> None:
+    floor_id = _registry(hass)
+    await _setup(hass)
+    ws = await hass_ws_client(hass, hass_read_only_access_token)
+    await ws.send_json({"id": 1, "type": "homepresence/map/get"})
+    assert (await ws.receive_json())["success"]  # everybody may look at the plan
+    await ws.send_json({"id": 2, "type": "homepresence/map/save_floor", "floor_id": floor_id, "floor": {}})
+    assert (await ws.receive_json())["error"]["code"] == "unauthorized"
+    await ws.send_json({"id": 3, "type": "homepresence/map/delete_floor", "floor_id": floor_id})
+    assert (await ws.receive_json())["error"]["code"] == "unauthorized"
+
+
+async def test_card_file_is_served(hass: HomeAssistant, hass_client) -> None:
+    assert await async_setup_component(hass, "http", {})
+    await _setup(hass)
+    client = await hass_client()
+    resp = await client.get(CARD_URL)
+    assert resp.status == 200
+    text = await resp.text()
+    assert "customElements.define(CARD, HomePresenceFloorCard)" in text
+    assert "// --- end lit ---" in text

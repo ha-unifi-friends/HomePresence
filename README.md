@@ -114,6 +114,17 @@ stopped reporting. Services: `homepresence.accept_suggestion`, `homepresence.dis
 
 Requirements: Home Assistant 2025.1 or newer. Frigate faces and outside persons need the MQTT integration.
 
+### Floor plan (preview)
+The integration serves its own dashboard card – nothing extra to install. Add a card of type
+`custom:homepresence-floor-card` (option `floor: <floor id>`, or pick the floor in the editor).
+
+1. **Draw** (admins: *Edit* on the card): choose the floor and a grid of 0.25 or 0.5 m, tap the corners of the outer
+   wall, drag rectangles for your areas (several per area for an L shape; mark garden or terrace as *outdoor*), and
+   drag the *away zone* outside the house. An optional background image from `/local/…` helps to trace a plan
+   (position, metres per 100 px, opacity). *Save* stores everything in `.storage/homepresence.map`.
+2. **View** and 3. **Calibrate** follow in the next steps (lights, people and devices live on the plan; room detection
+   from Bluetooth samples).
+
 ### Works well with Advanced Presence Detection
 [Advanced Presence Detection](https://github.com/Vicingtosh/Advanced-Presence-Detection) keeps *one room* occupied
 while someone sits still (motion plus controls like a closed door, a running TV, a bed sensor). Its sensor is a
@@ -143,6 +154,11 @@ wie *Gäste im Haus* und *Fremde in der Nähe*. Lokal, erklärbar, ohne Cloud.
 - **Auto-Muster:** lernt laute Sensoren, Gerät → Person und stationäre Geräte – nur als Vorschlag.
 - **Robust:** schlägt eine Auswertung fehl, sind alle Entitäten `unavailable` statt mit altem Wert.
 - **Kein Alarm:** schaltet nie etwas scharf oder unscharf.
+
+**Grundriss (Vorschau):** Karte `custom:homepresence-floor-card` – liefert die Integration selbst aus. Als Admin
+*Bearbeiten*: Stockwerk und Raster wählen, Aussenwand antippen, Rechtecke für die Bereiche aufziehen (L-Form = mehrere,
+Garten/Terrasse = *Aussen*), Away-Zone ausserhalb des Hauses, optional ein Hintergrundbild aus `/local/…` zum
+Nachzeichnen. Gespeichert wird in `.storage/homepresence.map`.
 
 Installation wie oben (Marketplace → «Add from a GitHub link», oder HACS → Benutzerdefinierte Repositories).
 Passt gut zu [Advanced Presence Detection](https://github.com/Vicingtosh/Advanced-Presence-Detection): deren

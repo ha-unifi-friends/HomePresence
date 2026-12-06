@@ -2,6 +2,8 @@
   "domain": "homepresence",
   "name": "HomePresence",
   "after_dependencies": [
+    "frontend",
+    "http",
     "mqtt",
     "person",
     "zone"
@@ -10,7 +12,9 @@
     "@ha-unifi-friends"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "websocket_api"
+  ],
   "documentation": "https://github.com/ha-unifi-friends/HomePresence",
   "integration_type": "service",
   "iot_class": "calculated",
