@@ -1250,6 +1250,7 @@ class HomePresenceFloorCard extends LitElement {
   async _loadSamples() {
     try {
       const res = await this.hass.callWS({ type: `${WS}/list_samples`, floor_id: this._floorId });
+      if (!this._calib) return; // Done was pressed meanwhile
       this._calib = { ...this._calib, samples: res.samples, coverage: res.coverage };
     } catch (err) {
       this._toast((err && err.message) || String(err));
@@ -1433,7 +1434,7 @@ class HomePresenceFloorCard extends LitElement {
       const sorted = [...live.persons].sort((a, b) => a.id.localeCompare(b.id));
       for (const p of showP ? sorted : []) {
         if (p.state === "room" && roomBox[p.area]) (atRoom[p.area] = atRoom[p.area] || []).push({ kind: "person", p });
-        else if (p.state === "room" || p.state === "home") atHome.push({ kind: "person", p });
+        else if (p.state === "room" || p.state === "home" || p.state === "unknown") atHome.push({ kind: "person", p });
         else if (p.state === "leaving" && zc && house) persons.push({ p, ...edgeToward(house, zc), edge: true, size: AVATAR_PX });
         else if (p.state === "arriving" && zone) persons.push({ p, ...edgeToward(zone, centre), edge: true, size: AVATAR_PX });
         else away.push({ kind: "person", p });
@@ -1472,8 +1473,9 @@ class HomePresenceFloorCard extends LitElement {
       const px = Math.max(16, Math.min(AVATAR_PX, g.cell * pxPerM * 0.7));
       away.forEach((x, i) => push(x, g.points[i], x.kind === "device" ? Math.min(px, DEVICE_PX + 4) : px));
     }
-    for (const p of persons) p.away = !!p.p && !["room", "home"].includes(p.p.state);
-    for (const d of devices) d.away = d.d.state !== "home";
+    // unknown is never away: such a person stays in the house, greyed (a device in the zone, marked unknown)
+    for (const p of persons) p.away = !!p.p && !["room", "home", "unknown"].includes(p.p.state);
+    for (const d of devices) d.away = d.d.state === "away";
 
     // a thin line from a device to its person (both on the plan)
     const lines = [];
@@ -1554,6 +1556,9 @@ class HomePresenceFloorCard extends LitElement {
                 @click=${() => (this._personSel = p.p.id)}
               >
                 ${p.p.picture ? html`<img src=${p.p.picture} alt="" />` : html`<span>${initials(p.p.name)}</span>`}
+                ${p.p.state === "unknown"
+                  ? html`<span class="under">${this._t("unknown")}</span>`
+                  : nothing}
                 ${p.away || p.edge
                   ? html`<span class="under">${p.p.zone || this._t(p.p.state === "away" ? "away_state" : p.p.state)}</span>`
                   : nothing}
@@ -1572,7 +1577,7 @@ class HomePresenceFloorCard extends LitElement {
   /** Without an away zone in the plan: who is away as a row under it. */
   _renderAwayList(floor) {
     if (floor.virtual_zones.length || !this._live || !this._live.loaded || !this._activeFilters.includes("persons")) return nothing;
-    const away = this._live.persons.filter((p) => !["room", "home"].includes(p.state));
+    const away = this._live.persons.filter((p) => !["room", "home", "unknown"].includes(p.state));
     if (!away.length) return nothing;
     return html`<div class="away-row">
       ${away.map(
@@ -1657,19 +1662,21 @@ class HomePresenceFloorCard extends LitElement {
   }
 
   _lightsOffParams() {
-    const params = {};
-    if (this._floorId && this._floorId !== NO_FLOOR) params.floor_id = this._floorId;
+    // only the floor shown (NO_FLOOR: the areas without a floor) – never the whole house from one floor's plan
+    const params = { floor_id: this._floorId || NO_FLOOR };
     const cfg = this._config.lights_off_options || {};
     for (const k of ["exclude_areas", "exclude_labels", "grace_minutes", "include_outdoor"]) if (cfg[k] != null) params[k] = cfg[k];
     return params;
   }
 
-  async _callLightsOff(dryRun) {
+  async _callLightsOff(dryRun, only) {
+    const data = { ...this._lightsOffParams(), dry_run: dryRun };
+    if (only) data.entity_id = only; // never more than the user confirmed
     const res = await this.hass.callWS({
       type: "call_service",
       domain: "homepresence",
       service: "lights_off_unoccupied",
-      service_data: { ...this._lightsOffParams(), dry_run: dryRun },
+      service_data: data,
       return_response: true,
     });
     return res.response;
@@ -1688,7 +1695,8 @@ class HomePresenceFloorCard extends LitElement {
   async _lightsOffGo() {
     this._lightsOff = { ...this._lightsOff, busy: true };
     try {
-      const res = await this._callLightsOff(false);
+      const confirmed = this._lightsOff.plan.off.flatMap((a) => a.lights);
+      const res = await this._callLightsOff(false, confirmed);
       this._toast(this._t("lights_off_done", { n: res.count }));
     } catch (err) {
       this._toast((err && err.message) || String(err));

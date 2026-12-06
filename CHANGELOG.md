@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0-beta.5
+- Floor plan view: every device of an area appears in its room in an even grid (pinned ones at their pin), coloured by state (a light in its colour, open windows highlighted). Tap toggles lights, switches, fans and helpers; other devices and a long press open their details – locks, covers and alarms are never switched from the plan.
+- Rooms turn yellow while a light is on and get a stronger outline while somebody is there.
+- Persons live on the plan: picture or initials in their room (tap: where, why, how sure, which devices), guests as +N, phones and watches next to their person. Who is away moves into the away zone (with the HA zone name), leaving and arriving people wait at its edge; unknown persons stay greyed in the house – never away.
+- Layer chips (lights, windows & doors, climate, media, persons, tracked devices, alarm, BT scanners, other sensors), kept per user in the browser; card options floor, filters, exclude, alarm_colors, alarm_panel, area_colors, device_lines, lights_off, lights_off_options.
+- Alarmo (read only, through its own API): sensors get a ring in the colours of their modes (filled = watched now, thin = not now, dashed = bypassed, red and pulsing = open while armed), legend, alarm panel tile – nothing is ever armed or disarmed.
+- Lights off where nobody is: card button with a list to confirm (only the confirmed lights can go off), button entity and service homepresence.lights_off_unoccupied (floor_id, exclude_areas, exclude_labels, grace_minutes, include_outdoor, dry_run, entity_id) – only areas known to be empty; unknown areas, recent motion, label presence_keep_on, outdoor areas and light groups are left alone. Area sensors show known and last_motion.
+- Room by Bluetooth fingerprint: Calibrate on the card records how every scanner hears a device at a tapped spot (30 s, median per scanner). With samples, the three nearest samples decide the room; it changes after two equal results at least 5 s apart (Configure → General) or at once when very sure. Rooms without samples, far or unsure results and Bermuda's "away" keep Bermuda in charge. The person sensor shows room_source, room_confidence and the nearest samples.
+- Live data for the card over the WebSocket (homepresence/map/subscribe_live); samples: record_sample, list_samples, delete_sample (admins).
+
 ## 0.4.0-beta.4
 - Rooms side by side: drawing, moving and resizing snap a room's edge to the neighbour's edge one inner wall away, to edges in line and to the outer wall; without a neighbour close by the grid applies.
 - Rooms of different areas can no longer overlap or come closer than one inner wall – an edge stops at the neighbour. Rectangles of the same area (L shape) may still overlap.

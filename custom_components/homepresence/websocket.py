@@ -5,6 +5,7 @@ Reading the plan and the live data is open to every user; writing and the versio
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import voluptuous as vol
@@ -190,6 +191,14 @@ def ws_record_sample(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         connection.send_message(websocket_api.event_message(msg_id, event))
 
     async def run() -> None:
+        try:
+            await record()
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:  # noqa: BLE001 – the card must leave "recording" in any case
+            send({"type": "error", "message": f"recording failed: {err}"})
+
+    async def record() -> None:
         values = await async_record(hass, msg["device"], msg["duration_s"], lambda p: send({"type": "progress", **p}))
         if not values:
             send({"type": "error", "message": "no scanner heard the device often enough – is Bluetooth on?"})

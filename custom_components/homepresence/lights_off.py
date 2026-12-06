@@ -29,14 +29,16 @@ def lights(hass: HomeAssistant) -> list[Light]:
     ents, devs = er.async_get(hass), dr.async_get(hass)
     out = []
     for state in hass.states.async_all("light"):
+        if isinstance(state.attributes.get(ATTR_ENTITY_ID), list):
+            continue  # a light group: its members may sit in other (occupied) areas – they count on their own
         entry = ents.async_get(state.entity_id)
         area, labels = None, frozenset()
         if entry is not None:
             labels = frozenset(entry.labels)
             area = entry.area_id
-            if area is None and entry.device_id and (dev := devs.async_get(entry.device_id)):
-                area = dev.area_id
+            if entry.device_id and (dev := devs.async_get(entry.device_id)):
                 labels |= frozenset(dev.labels)
+                area = area or dev.area_id
         out.append(Light(state.entity_id, area, state.state == STATE_ON, labels))
     return out
 
@@ -52,6 +54,7 @@ def make_plan(hass: HomeAssistant, result: Result, params: dict[str, Any]) -> Li
         exclude_areas=params.get("exclude_areas") or (),
         exclude_labels=params.get("exclude_labels") or (),
         include_outdoor=bool(params.get("include_outdoor", False)),
+        only=params.get("entity_id"),
     )
 
 

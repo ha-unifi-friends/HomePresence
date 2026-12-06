@@ -22,6 +22,8 @@ CONFIRM = 2  # equal results in a row before the room changes
 SURE = 0.9  # a result this sure changes the room at once
 MIN_CONFIDENCE = 0.5  # below: the fingerprint says nothing, Bermuda decides
 MIN_WEIGHT_DB = 0.5  # distances below this count as this (an exact match must not weigh infinitely)
+MAX_DISTANCE_DB = 20.0  # nearest sample farther than this: the device is somewhere nobody calibrated
+STEP_S = 5.0  # two results count as two confirmations only this far apart (evaluations come up to once a second)
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,8 +82,8 @@ def classify(live: Mapping[str, float], samples: Iterable[Sample], k: int = K) -
         (Neighbour(s.id, s.area, d) for s in samples if (d := distance(live, s.rssi)) is not None),
         key=lambda n: n.distance,
     )[:k]
-    if not near:
-        return Guess(None, 0.0)
+    if not near or near[0].distance > MAX_DISTANCE_DB:
+        return Guess(None, 0.0, tuple(near))
     votes: dict[str, float] = {}
     for n in near:
         votes[n.area] = votes.get(n.area, 0.0) + 1.0 / max(n.distance, MIN_WEIGHT_DB)
@@ -92,26 +94,30 @@ def classify(live: Mapping[str, float], samples: Iterable[Sample], k: int = K) -
 class FingerprintRooms:
     """Per device: the stable fingerprint room with hysteresis."""
 
-    def __init__(self, confirm: int = CONFIRM, sure: float = SURE) -> None:
+    def __init__(self, confirm: int = CONFIRM, sure: float = SURE, step_s: float = STEP_S) -> None:
         self.confirm = max(1, confirm)
         self.sure = sure
-        self._state: dict[str, tuple[str | None, str | None, int]] = {}  # key → (stable, candidate, count)
+        self.step_s = step_s
+        # key → (stable, candidate, count, time of the last counted result)
+        self._state: dict[str, tuple[str | None, str | None, int, float]] = {}
 
-    def update(self, key: str, live: Mapping[str, float], samples: list[Sample]) -> RoomGuess:
+    def update(self, key: str, live: Mapping[str, float], samples: list[Sample], now: float = 0.0) -> RoomGuess:
         calibrated = frozenset(s.area for s in samples)
         guess = classify(live, samples)
-        stable, cand, count = self._state.get(key, (None, None, 0))
-        if guess.area is not None and guess.confidence >= MIN_CONFIDENCE:
-            if guess.area == stable:
-                cand, count = None, 0
-            elif stable is None or guess.confidence >= self.sure:
-                stable, cand, count = guess.area, None, 0
-            else:
-                count = count + 1 if guess.area == cand else 1
-                cand = guess.area
-                if count >= self.confirm:
-                    stable, cand, count = guess.area, None, 0
-        self._state[key] = (stable, cand, count)
+        stable, cand, count, last = self._state.get(key, (None, None, 0, float("-inf")))
+        if guess.area is None or guess.confidence < MIN_CONFIDENCE:
+            cand, count = None, 0  # an unsure result breaks a row of equal ones
+        elif guess.area == stable:
+            cand, count = None, 0
+        elif stable is None or guess.confidence >= self.sure:
+            stable, cand, count = guess.area, None, 0
+        elif guess.area != cand:
+            cand, count, last = guess.area, 1, now
+        elif now - last >= self.step_s:  # the same result read again a moment later is no new confirmation
+            count, last = count + 1, now
+        if cand is not None and count >= self.confirm:
+            stable, cand, count = cand, None, 0
+        self._state[key] = (stable, cand, count, last)
         conf = guess.confidence if guess.area == stable else 0.0
         return RoomGuess(stable, conf, guess, cand, calibrated)
 

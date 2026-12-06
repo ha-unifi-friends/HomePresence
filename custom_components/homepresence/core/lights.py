@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from .model import AreaResult
 
 KEEP_ON_LABEL = "presence_keep_on"
+NO_FLOOR = "_none"  # floor_id for "areas without a floor"
 
 # why an area keeps its lights
 OCCUPIED = "occupied"
@@ -61,17 +62,22 @@ def plan_lights_off(
     exclude_areas: Iterable[str] = (),
     exclude_labels: Iterable[str] = (),
     include_outdoor: bool = False,
+    only: Iterable[str] | None = None,
 ) -> LightsOffPlan:
+    """`only`: never switch more than these lights (e.g. the ones a user confirmed)."""
     skip_labels = frozenset(exclude_labels) | {KEEP_ON_LABEL}
     excluded = frozenset(exclude_areas)
+    allowed = None if only is None else frozenset(only)
     per_area: dict[str, list[Light]] = {}
     for light in lights:
+        if allowed is not None and light.entity_id not in allowed:
+            continue
         if light.on and light.area is not None:
             per_area.setdefault(light.area, []).append(light)
     plan = LightsOffPlan()
     for aid in sorted(per_area):
         meta = info.get(aid, AreaInfo(name=aid))
-        if floor is not None and meta.floor != floor:
+        if floor is not None and meta.floor != (None if floor == NO_FLOOR else floor):
             continue  # another floor: not part of this request
         res = areas.get(aid)
         reason = None

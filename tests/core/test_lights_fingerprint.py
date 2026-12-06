@@ -125,18 +125,30 @@ def test_knn_picks_the_nearer_room_with_confidence():
 
 
 def test_hysteresis_needs_two_results_or_a_sure_one():
-    rooms = FingerprintRooms(confirm=2, sure=0.99)
+    rooms = FingerprintRooms(confirm=2, sure=0.99, step_s=5)
     in_a = {"scanner_1": -52, "scanner_2": -79}
     in_b = {"scanner_1": -79, "scanner_2": -52}
-    assert rooms.update("phone", in_a, SAMPLES).area == "area_a"  # first result counts at once
-    g = rooms.update("phone", in_b, SAMPLES)
+    far = {"scanner_1": -99, "scanner_2": -99}  # heard, but like no sample: says nothing
+    assert rooms.update("phone", in_a, SAMPLES, 0).area == "area_a"  # first result counts at once
+    g = rooms.update("phone", in_b, SAMPLES, 10)
     assert g.area == "area_a" and g.pending == "area_b" and g.confidence == 0
-    assert rooms.update("phone", in_a, SAMPLES).area == "area_a"  # back: the jump is forgotten
-    rooms.update("phone", in_b, SAMPLES)
-    assert rooms.update("phone", in_b, SAMPLES).area == "area_b"
+    assert rooms.update("phone", in_a, SAMPLES, 20).area == "area_a"  # back: the jump is forgotten
+    rooms.update("phone", in_b, SAMPLES, 30)
+    assert rooms.update("phone", in_b, SAMPLES, 31).area == "area_a"  # a second later: no new confirmation
+    rooms.update("phone", far, SAMPLES, 40)  # an unsure result breaks the row
+    rooms.update("phone", in_b, SAMPLES, 50)
+    assert rooms.update("phone", far, SAMPLES, 60).area == "area_a"
+    rooms.update("phone", in_b, SAMPLES, 70)
+    assert rooms.update("phone", in_b, SAMPLES, 75).area == "area_b"
     sure = FingerprintRooms(confirm=5, sure=0.5)
     sure.update("phone", in_a, SAMPLES)
     assert sure.update("phone", in_b, SAMPLES).area == "area_b"  # very sure: at once
+
+
+def test_far_from_every_sample_is_no_room():
+    only_a = [A1, A2]
+    assert classify({"scanner_1": -51, "scanner_2": -79}, only_a).area == "area_a"
+    assert classify({"scanner_3": -98}, only_a).area is None  # one calibrated room must not catch everything
 
 
 def test_bermuda_decides_for_areas_without_samples():
@@ -169,3 +181,25 @@ def test_fingerprint_room_wins_in_calibrated_areas_only():
     assert "fingerprint" in p.reason
     at("area_c", 200.0)  # Bermuda's own settle time first
     assert at("area_c", 300.0).state == "area_c"  # Bermuda in an uncalibrated area: Bermuda decides
+
+
+def test_fingerprint_never_against_bermuda_away():
+    from custom_components.homepresence.core import Person
+
+    person = Person("p1", "Person 1", trackers=("device_tracker.p1",), rooms=("sensor.p1_area",))
+    e = Engine(Setup(persons=(person,), areas=AREAS, home=(0.0, 0.0)))
+    e.fingerprints = {"p1": FingerprintRooms().update("p1", {"scanner_1": -52, "scanner_2": -79}, SAMPLES)}
+    signals = [
+        Signal("device_tracker.p1", Kind.ROUTER, "not_home", 0.0),
+        Signal("sensor.p1_area", Kind.ROOM, "not_home", 0.0),
+    ]
+    p = e.evaluate({s.entity_id: s for s in signals}, 100.0, False).persons["p1"]
+    assert p.area is None and "fingerprint" not in p.sources
+
+
+def test_lights_off_only_confirmed_and_no_floor():
+    areas = {"area_a": _area("area_a"), "area_b": _area("area_b")}
+    info = {"area_a": AreaInfo("Area A", floor="floor_1"), "area_b": AreaInfo("Area B")}
+    lights = [Light("light.a1", "area_a", True), Light("light.a2", "area_a", True), Light("light.b", "area_b", True)]
+    assert plan_lights_off(areas, info, lights, 0, only=["light.a1"]).lights == ["light.a1"]
+    assert plan_lights_off(areas, info, lights, 0, floor="_none").lights == ["light.b"]

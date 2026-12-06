@@ -31,6 +31,7 @@ def _house(hass: HomeAssistant) -> dict[str, str]:
         "a_off": add("light", "light_a_off", "Area A", "off"),
         "b": add("light", "light_b", "Area B", "on"),
         "c": add("light", "light_c", "Area C", "on"),  # no sensor there: unknown, stays on
+        "group": add("light", "group_a", "Area A", "on", {"entity_id": ["light.x"]}),  # a group: never on its own
         **{f"area_{k[-1].lower()}": v for k, v in ids.items()},
     }
 
@@ -47,6 +48,11 @@ async def test_service_turns_off_only_known_empty_areas(hass: HomeAssistant) -> 
     assert preview["off"] == [{"area_id": house["area_a"], "lights": [house["a"]]}]
     skipped = {s["area_id"]: s["reason"] for s in preview["skipped"]}
     assert skipped == {house["area_b"]: "occupied", house["area_c"]: "unknown"}
+
+    resp = await hass.services.async_call(
+        DOMAIN, "lights_off_unoccupied", {"entity_id": [house["b"]]}, blocking=True, return_response=True
+    )
+    assert resp["count"] == 0 and not calls  # only what the user confirmed – and that is occupied
 
     resp = await hass.services.async_call(DOMAIN, "lights_off_unoccupied", {}, blocking=True, return_response=True)
     assert resp["count"] == 1

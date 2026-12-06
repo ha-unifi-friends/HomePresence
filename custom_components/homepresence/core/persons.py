@@ -226,8 +226,11 @@ class PersonLocator:
             if area and room is None:
                 room = (str(area), e, ROOM_SURE["room"])
         # Bluetooth fingerprint (calibrated samples): better than Bermuda in calibrated areas; it has its own hysteresis
+        # – only while the room sensor says "in a room" (or there is none): never against Bermuda's "away"
         face = room is not None and room[1].startswith("face:")
-        if fingerprint is not None and not face and (fp_area := fingerprint.room(room[0] if room else None)):
+        heard_inside = room_sensors_valid if person.rooms else True
+        fp_area = fingerprint.room(room[0] if room else None) if fingerprint is not None else None
+        if fp_area and not face and heard_inside:
             room = (fp_area, FINGERPRINT, ROOM_SURE["fingerprint"])
         # fallback without a room sensor: the area of the Bluetooth scanner that hears the phone best – only when
         # fresh: Home Assistant keeps the old scanner until another one is clearly stronger (minutes late)

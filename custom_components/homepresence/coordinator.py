@@ -238,7 +238,7 @@ class PresenceCoordinator(DataUpdateCoordinator[Result]):
         seen = []
         for d in tracked_devices(self.hass, self.engine.setup):
             live = rssi(self.hass, address_of(self.hass, d["entities"]))
-            guess = self.fp_rooms.update(d["id"], live, own.get(d["id"]) or every)
+            guess = self.fp_rooms.update(d["id"], live, own.get(d["id"]) or every, time.time())
             seen.append(d["id"])
             best = self.engine.fingerprints.get(d["person"])
             if guess.area and (best is None or guess.confidence > best.confidence):

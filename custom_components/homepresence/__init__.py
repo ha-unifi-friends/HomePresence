@@ -52,6 +52,7 @@ LIGHTS_OFF_SCHEMA = vol.Schema(
         vol.Optional("grace_minutes", default=DEFAULT_GRACE_MIN): vol.All(vol.Coerce(float), vol.Range(min=0, max=240)),
         vol.Optional("include_outdoor", default=False): cv.boolean,
         vol.Optional("dry_run", default=False): cv.boolean,
+        vol.Optional("entity_id"): cv.entity_ids,  # only these lights (the ones a user confirmed)
     }
 )
 
