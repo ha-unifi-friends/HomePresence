@@ -14,6 +14,8 @@ const CARD = "homepresence-floor-card";
 const MIN_EXTENT = { w: 20, h: 12 };
 
 // ------------------------------------------------------------------------------------------------ texts
+// English only for now: the other texts (de) are kept for when the whole integration becomes multilingual.
+const LANGUAGES = ["en"];
 const TEXT = {
   en: {
     loading: "Loading floor plan …",
@@ -333,7 +335,8 @@ class HomePresenceFloorCard extends LitElement {
 
   _t(key) {
     const lang = ((this.hass && (this.hass.locale?.language || this.hass.language)) || "en").slice(0, 2);
-    return (TEXT[lang] || TEXT.en)[key] || TEXT.en[key] || key;
+    const texts = LANGUAGES.includes(lang) ? TEXT[lang] : TEXT.en;
+    return texts[key] || TEXT.en[key] || key;
   }
 
   updated(changed) {

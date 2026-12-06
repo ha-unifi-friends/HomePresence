@@ -1,8 +1,9 @@
 # Changelog
 
 ## 0.4.0-beta.2
-- Floor plan in the sidebar: admins find 'Floor plan' (German: 'Grundriss') in the sidebar – the plan on a page of its own, no dashboard or card needed. Switch it off under Configure → General → Floor plan in the sidebar.
+- Floor plan in the sidebar: admins find 'Floor plan' in the sidebar – the plan on a page of its own, no dashboard or card needed. Switch it off under Configure → General → Floor plan in the sidebar.
 - The floor can be picked on the plan when the card has no fixed floor.
+- The floor plan page and card are in English for now, whatever the language of Home Assistant.
 
 ## 0.4.0-beta.1
 - Floor plan (preview): a card that comes with the integration (custom:homepresence-floor-card) – no separate install. Draw the outer wall, areas as rectangles (several make an L shape, outdoor areas marked), an away zone and an optional background image from /local/ per Home Assistant floor.

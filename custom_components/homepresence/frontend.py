@@ -18,7 +18,7 @@ CARD_URL = f"{URL_BASE}/{CARD_FILE}"
 DATA_REGISTERED = f"{DOMAIN}_frontend"
 PANEL_PATH = DOMAIN  # /homepresence
 PANEL_ELEMENT = "homepresence-floor-panel"
-PANEL_TITLES = {"de": "Grundriss"}
+PANEL_TITLE = "Floor plan"  # English only until the whole integration is multilingual
 
 
 async def async_register_card(hass: HomeAssistant) -> None:
@@ -56,7 +56,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         hass,
         frontend_url_path=PANEL_PATH,
         webcomponent_name=PANEL_ELEMENT,
-        sidebar_title=PANEL_TITLES.get((hass.config.language or "en")[:2], "Floor plan"),
+        sidebar_title=PANEL_TITLE,
         sidebar_icon="mdi:floor-plan",
         module_url=await _module_url(hass),
         require_admin=True,

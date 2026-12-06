@@ -183,3 +183,10 @@ async def test_sidebar_panel_for_admins(hass: HomeAssistant) -> None:
 async def test_no_panel_when_switched_off(hass: HomeAssistant) -> None:
     await _setup(hass, {**OPTIONS, CONF_FLOOR_PANEL: False})
     assert not async_panel_exists(hass, PANEL_PATH)
+
+
+async def test_panel_title_is_english(hass: HomeAssistant) -> None:
+    hass.config.language = "de"  # English only until the integration is multilingual
+    assert await async_setup_component(hass, "http", {})
+    await _setup(hass)
+    assert hass.data[DATA_PANELS][PANEL_PATH].sidebar_title == "Floor plan"

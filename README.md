@@ -158,7 +158,7 @@ wie *Gäste im Haus* und *Fremde in der Nähe*. Lokal, erklärbar, ohne Cloud.
 - **Robust:** schlägt eine Auswertung fehl, sind alle Entitäten `unavailable` statt mit altem Wert.
 - **Kein Alarm:** schaltet nie etwas scharf oder unscharf.
 
-**Grundriss (Vorschau):** Admins finden **Grundriss** in der Seitenleiste (abschaltbar unter *Konfigurieren →
+**Grundriss (Vorschau, vorerst nur Englisch):** Admins finden **Floor plan** in der Seitenleiste (abschaltbar unter *Konfigurieren →
 Allgemein*); für ein Dashboard gibt es die Karte `custom:homepresence-floor-card` – beides liefert die Integration selbst
 aus. *Bearbeiten*: Stockwerk und Raster wählen, Aussenwand antippen, Rechtecke für die Bereiche aufziehen (L-Form = mehrere,
 Garten/Terrasse = *Aussen*), Away-Zone ausserhalb des Hauses, optional ein Hintergrundbild aus `/local/…` zum
