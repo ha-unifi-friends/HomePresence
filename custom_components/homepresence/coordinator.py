@@ -17,6 +17,7 @@ from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -27,6 +28,7 @@ from .core import Engine, Result
 from .core.nuki import TOPIC_SUFFIX as NUKI_EVENT
 from .discovery import DOMAINS, EntityInfo, build_setup, entity_info, snapshot
 from .explain import EVENT_CHANGE, changes
+from .live import SIGNAL_LIVE
 
 LOGGER = logging.getLogger(__package__)
 
@@ -167,6 +169,15 @@ class PresenceCoordinator(DataUpdateCoordinator[Result]):
             LOGGER.warning("Could not subscribe to Nuki lock events: %s", err)
 
     # ------------------------------------------------------------------------------------------- update
+    @callback
+    def async_update_listeners(self) -> None:
+        super().async_update_listeners()
+        async_dispatcher_send(self.hass, SIGNAL_LIVE)  # the floor plan card's live data
+
+    def room_info(self, _pid: str) -> dict[str, Any]:
+        """How the room of a person was found (extended by the Bluetooth fingerprint)."""
+        return {}
+
     async def _async_update_data(self) -> Result:
         try:
             snap = snapshot(self.hass, self.info, self.options)

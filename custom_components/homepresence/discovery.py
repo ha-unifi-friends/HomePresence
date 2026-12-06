@@ -73,11 +73,17 @@ def _tracker_devices(hass: HomeAssistant, trackers: list[str]) -> tuple[set[str]
     return ids, keys
 
 
+def all_devices(hass: HomeAssistant) -> list[dr.DeviceEntry]:
+    """Every device entry – iterating the registry gives entries in new Home Assistant versions, ids in old ones."""
+    reg = dr.async_get(hass)
+    return [d for x in reg.devices if (d := x if isinstance(x, dr.DeviceEntry) else reg.async_get(x)) is not None]
+
+
 def _same_phone_devices(hass: HomeAssistant, trackers: list[str]) -> set[str]:
     """The trackers' own devices plus every other device that shares a device key with one of them."""
     ids, keys = _tracker_devices(hass, trackers)
     if keys:
-        ids |= {d.id for d in dr.async_get(hass).devices.values() if _device_keys(d) & keys}
+        ids |= {d.id for d in all_devices(hass) if _device_keys(d) & keys}
     return ids
 
 

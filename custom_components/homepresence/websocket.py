@@ -1,6 +1,7 @@
-"""WebSocket API of the floor plan: `homepresence/map/get`, `…/save_floor`, `…/delete_floor`, `…/history`, `…/version`.
+"""WebSocket API of the floor plan: `homepresence/map/get`, `…/save_floor`, `…/delete_floor`, `…/history`, `…/version`,
+`…/subscribe_live`.
 
-Reading the plan is open to every user; writing and the versions are for admins."""
+Reading the plan and the live data is open to every user; writing and the versions are for admins."""
 
 from __future__ import annotations
 
@@ -11,9 +12,11 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import floor_registry as fr
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import DOMAIN
 from .floorplan import NO_FLOOR, FloorPlans
+from .live import SIGNAL_LIVE, payload
 from .plan_images import async_register_views, cleanup, image_dir, referenced
 
 DATA_PLANS = f"{DOMAIN}_floorplans"
@@ -107,6 +110,26 @@ def ws_version(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
     connection.send_result(msg["id"], {"floor_id": msg["floor_id"], **version})
 
 
+def _coordinator(hass: HomeAssistant) -> Any:
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    return entries[0].runtime_data if entries else None
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/subscribe_live"})
+@callback
+def ws_subscribe_live(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Persons, guests, areas and tracked devices – now and after every evaluation (every user may watch)."""
+    msg_id = msg["id"]
+
+    @callback
+    def send() -> None:
+        connection.send_message(websocket_api.event_message(msg_id, payload(hass, _coordinator(hass))))
+
+    connection.subscriptions[msg_id] = async_dispatcher_connect(hass, SIGNAL_LIVE, send)
+    connection.send_result(msg_id)
+    send()
+
+
 async def async_setup_floorplans(hass: HomeAssistant) -> None:
     """Load the store and register the commands – once per Home Assistant run."""
     if DATA_PLANS in hass.data:
@@ -114,6 +137,6 @@ async def async_setup_floorplans(hass: HomeAssistant) -> None:
     store = FloorPlans(hass)
     await store.async_load()
     hass.data[DATA_PLANS] = store
-    for command in (ws_get, ws_save_floor, ws_delete_floor, ws_history, ws_version):
+    for command in (ws_get, ws_save_floor, ws_delete_floor, ws_history, ws_version, ws_subscribe_live):
         websocket_api.async_register_command(hass, command)
     async_register_views(hass)

@@ -9,6 +9,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .const import (
     CONF_FLOOR_PANEL,
@@ -27,6 +28,7 @@ from .coordinator import PresenceConfigEntry, PresenceCoordinator
 from .explain import explain
 from .frontend import async_register_card, async_register_panel, async_remove_panel
 from .lights_off import DEFAULT_GRACE_MIN, async_lights_off
+from .live import SIGNAL_LIVE
 from .websocket import async_setup_floorplans
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
@@ -150,6 +152,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: PresenceConfigEntry) ->
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         await entry.runtime_data.async_save()
+        async_dispatcher_send(hass, SIGNAL_LIVE)  # open cards: not loaded any more
     return ok
 
 
