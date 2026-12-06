@@ -14,8 +14,9 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
+from .calibration import DEFAULT_DURATION_S, async_record, new_sample
 from .const import DOMAIN
-from .floorplan import NO_FLOOR, FloorPlans
+from .floorplan import NO_FLOOR, FloorPlans, area_at
 from .live import SIGNAL_LIVE, payload
 from .plan_images import async_register_views, cleanup, image_dir, referenced
 
@@ -57,7 +58,9 @@ async def _cleanup_images(hass: HomeAssistant) -> None:
 @callback
 def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     store = plans(hass)
-    connection.send_result(msg["id"], {"map": store.snapshot(), "revs": store.revs(), **_registry(hass)})
+    data = store.snapshot()
+    data.pop("samples", None)  # calibration samples: admins only, `…/list_samples`
+    connection.send_result(msg["id"], {"map": data, "revs": store.revs(), **_registry(hass)})
 
 
 @websocket_api.require_admin
@@ -130,6 +133,77 @@ def ws_subscribe_live(hass: HomeAssistant, connection: websocket_api.ActiveConne
     send()
 
 
+def _coverage(samples: list[dict[str, Any]]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for sample in samples:
+        out[sample["area_id"]] = out.get(sample["area_id"], 0) + 1
+    return out
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{PREFIX}/list_samples", vol.Optional("floor_id"): str, vol.Optional("device"): str}
+)
+@callback
+def ws_list_samples(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    samples = plans(hass).samples(msg.get("device"), msg.get("floor_id"))
+    connection.send_result(msg["id"], {"samples": samples, "coverage": _coverage(samples)})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/delete_sample", vol.Required("sample_id"): str})
+@websocket_api.async_response
+async def ws_delete_sample(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    if not await plans(hass).async_delete_sample(msg["sample_id"]):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such sample")
+        return
+    connection.send_result(msg["id"], {"sample_id": msg["sample_id"]})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{PREFIX}/record_sample",
+        vol.Required("device"): str,
+        vol.Required("floor_id"): str,
+        vol.Required("x"): vol.Coerce(float),
+        vol.Required("y"): vol.Coerce(float),
+        vol.Optional("area_id"): str,
+        vol.Optional("duration_s", default=DEFAULT_DURATION_S): vol.All(vol.Coerce(int), vol.Range(min=5, max=300)),
+    }
+)
+@callback
+def ws_record_sample(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Record a fingerprint sample: progress events every second, then `done` with the sample (or `error`).
+    Unsubscribing cancels the recording."""
+    msg_id = msg["id"]
+    store = plans(hass)
+    fid = msg["floor_id"]
+    area = msg.get("area_id") or area_at(store.data["floors"].get(fid), msg["x"], msg["y"])
+    if area is None:
+        connection.send_error(msg_id, websocket_api.ERR_INVALID_FORMAT, "this spot is in no area – tap inside a room")
+        return
+
+    def send(event: dict[str, Any]) -> None:
+        connection.send_message(websocket_api.event_message(msg_id, event))
+
+    async def run() -> None:
+        values = await async_record(hass, msg["device"], msg["duration_s"], lambda p: send({"type": "progress", **p}))
+        if not values:
+            send({"type": "error", "message": "no scanner heard the device often enough – is Bluetooth on?"})
+            return
+        sample = await store.async_add_sample(
+            new_sample(msg["device"], fid, area, msg["x"], msg["y"], msg["duration_s"], values)
+        )
+        send({"type": "done", "sample": sample})
+
+    connection.send_result(msg_id, {"area_id": area})  # first the result, then the events
+    task = hass.async_create_background_task(run(), f"{DOMAIN} record sample", eager_start=False)
+    connection.subscriptions[msg_id] = task.cancel
+
+
 async def async_setup_floorplans(hass: HomeAssistant) -> None:
     """Load the store and register the commands – once per Home Assistant run."""
     if DATA_PLANS in hass.data:
@@ -137,6 +211,16 @@ async def async_setup_floorplans(hass: HomeAssistant) -> None:
     store = FloorPlans(hass)
     await store.async_load()
     hass.data[DATA_PLANS] = store
-    for command in (ws_get, ws_save_floor, ws_delete_floor, ws_history, ws_version, ws_subscribe_live):
+    for command in (
+        ws_get,
+        ws_save_floor,
+        ws_delete_floor,
+        ws_history,
+        ws_version,
+        ws_subscribe_live,
+        ws_list_samples,
+        ws_delete_sample,
+        ws_record_sample,
+    ):
         websocket_api.async_register_command(hass, command)
     async_register_views(hass)

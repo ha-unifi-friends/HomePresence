@@ -84,6 +84,7 @@ class PersonSensor(PresenceEntity, SensorEntity):
             "sources": p.sources,
             "reasons": p.reasons,
             "evidence": p.evidence,
+            **self.coordinator.room_info(self._pid),
         }
 
 

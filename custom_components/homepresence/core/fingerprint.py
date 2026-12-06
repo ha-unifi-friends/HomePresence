@@ -15,6 +15,7 @@ import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
+FINGERPRINT = "fingerprint"  # source name of a room found by fingerprint
 MISSING_DBM = -100.0  # a scanner that does not hear the device
 K = 3
 CONFIRM = 2  # equal results in a row before the room changes

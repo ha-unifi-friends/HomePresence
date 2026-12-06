@@ -146,3 +146,26 @@ def test_bermuda_decides_for_areas_without_samples():
     assert g.room("area_b") == "area_a"  # Bermuda in a calibrated area: the fingerprint knows better
     assert g.room("area_c") is None  # Bermuda in an area nobody calibrated: kNN cannot know it
     assert g.room(None) == "area_a"
+
+
+def test_fingerprint_room_wins_in_calibrated_areas_only():
+    from custom_components.homepresence.core import Person
+
+    person = Person("p1", "Person 1", trackers=("device_tracker.p1",), rooms=("sensor.p1_area",))
+    setup = Setup(persons=(person,), areas=AREAS, home=(0.0, 0.0))
+    e = Engine(setup)
+    rooms = FingerprintRooms()
+    e.fingerprints = {"p1": rooms.update("p1", {"scanner_1": -52, "scanner_2": -79}, SAMPLES)}  # area_a
+
+    def at(bermuda_area, now):
+        signals = [
+            Signal("device_tracker.p1", Kind.ROUTER, "home", 0.0),
+            Signal("sensor.p1_area", Kind.ROOM, AREAS[bermuda_area], 0.0, None, {"area_id": bermuda_area}),
+        ]
+        return e.evaluate({s.entity_id: s for s in signals}, now, False).persons["p1"]
+
+    p = at("area_b", 100.0)
+    assert p.state == "area_a" and p.sources[0] == "fingerprint"
+    assert "fingerprint" in p.reason
+    at("area_c", 200.0)  # Bermuda's own settle time first
+    assert at("area_c", 300.0).state == "area_c"  # Bermuda in an uncalibrated area: Bermuda decides

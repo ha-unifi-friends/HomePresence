@@ -49,12 +49,14 @@
           "guest_wifi": "Guest Wi-Fi client counters",
           "outside_zones": "Camera zones that are outside (optional)",
           "arrival_grace_minutes": "Arrival grace (minutes)",
-          "floor_plan_panel": "Floor plan in the sidebar"
+          "floor_plan_panel": "Floor plan in the sidebar",
+          "fingerprint_confirm": "Fingerprint: equal results before a room change"
         },
         "data_description": {
           "outside_zones": "Only for cameras that also see the street or garden, e.g. through a window. Leave empty otherwise.",
           "arrival_grace_minutes": "Coming home, a phone is often heard inside before the person is. For this long – or until an entrance door opened and closed – the person stays 'arriving' and may be the person an outside camera sees (no stranger). 0 = off.",
-          "floor_plan_panel": "Shows 'Floor plan' in the sidebar for admins – the plan on a page of its own, no dashboard needed."
+          "floor_plan_panel": "Shows 'Floor plan' in the sidebar for admins – the plan on a page of its own, no dashboard needed.",
+          "fingerprint_confirm": "The Bluetooth fingerprint changes a person's room only after this many equal results in a row (or at once when it is very sure). Higher = steadier, slower."
         }
       },
       "pick_person": {

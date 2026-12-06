@@ -38,7 +38,7 @@ LR_GPS_FAR = 0.02
 LR_LOCK = 15.0
 LR_OUTSIDE = 2.0
 # how sure the room is, given the person is at home: face on a camera, room sensor (Bermuda), strongest scanner
-ROOM_SURE = {"face": 0.95, "room": 0.8, "ble_source": 0.6}
+ROOM_SURE = {"face": 0.95, "fingerprint": 0.85, "room": 0.8, "ble_source": 0.6}
 
 
 def lr_face(score: float | None) -> float:

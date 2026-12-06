@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .areas import evaluate_areas
+from .fingerprint import RoomGuess
 from .frigate import FrigateTracker
 from .hints import hints
 from .learning import Learner
@@ -22,6 +23,7 @@ class Engine:
         self.detections = DetectionHold()
         self.nuki = NukiEvents()
         self._strangers: StrangerResult | None = None
+        self.fingerprints: dict[str, RoomGuess] = {}  # person id → Bluetooth fingerprint room (set by the caller)
 
     def entrances(self, signals: dict[str, Signal]) -> list[Signal]:
         doors = [s for s in signals.values() if s.kind is Kind.DOOR and s.available]
@@ -37,7 +39,9 @@ class Engine:
         doors = self.entrances(signals)
         res = Result(at=now)
         for p in setup.persons:
-            res.persons[p.id] = self.locator.locate(p, signals, doors, tracked, setup, now, self.learner.likelihood)
+            res.persons[p.id] = self.locator.locate(
+                p, signals, doors, tracked, setup, now, self.learner.likelihood, self.fingerprints.get(p.id)
+            )
         res.areas = evaluate_areas(setup, signals, res.persons, tracked, now)
         res.guests = guests(setup, signals, res.persons, res.areas, tracked, guest_mode, now)
         res.strangers = strangers(setup, signals, res.persons, tracked, self._strangers, now)

@@ -124,6 +124,42 @@ def valid_floor(floor: Any) -> dict[str, Any]:
     return data
 
 
+def valid_sample(data: Any) -> dict[str, Any]:
+    """One calibration sample: where a device stood and how strongly each scanner heard it (median, count)."""
+    if not isinstance(data, dict):
+        raise vol.Invalid("sample must be an object")
+    try:
+        rssi = {
+            str(src): {"median": round(float(v["median"]), 1), "n": int(v["n"])}
+            for src, v in dict(data["rssi"]).items()
+        }
+        sample = {
+            "id": str(data["id"]),
+            "ts": str(data["ts"]),
+            "device": str(data["device"]),
+            "floor_id": str(data["floor_id"]),
+            "area_id": str(data["area_id"]),
+            "x": round(float(data["x"]), 2),
+            "y": round(float(data["y"]), 2),
+            "duration_s": int(data["duration_s"]),
+            "rssi": rssi,
+        }
+    except (KeyError, TypeError, ValueError) as err:
+        raise vol.Invalid(f"invalid sample: {err}") from err
+    if not rssi:
+        raise vol.Invalid("a sample needs at least one scanner")
+    return sample
+
+
+def area_at(floor: dict[str, Any] | None, x: float, y: float) -> str | None:
+    """The area whose rectangle contains the point (None: outside every room)."""
+    for area in (floor or {}).get("areas", []):
+        for r in area["rects"]:
+            if r["x"] <= x <= r["x"] + r["w"] and r["y"] <= y <= r["y"] + r["h"]:
+                return str(area["area_id"])
+    return None
+
+
 def empty_map() -> dict[str, Any]:
     return {"version": DATA_VERSION, "floors": {}, "scanners": {}, "samples": []}
 
@@ -140,8 +176,11 @@ def normalize(data: Any) -> dict[str, Any]:
             continue
     if isinstance(data.get("scanners"), dict):
         out["scanners"] = data["scanners"]
-    if isinstance(data.get("samples"), list):
-        out["samples"] = data["samples"]
+    for sample in data.get("samples") or []:
+        try:
+            out["samples"].append(valid_sample(sample))
+        except vol.Invalid:
+            continue
     return out
 
 
@@ -247,6 +286,27 @@ class FloorPlans:
     def version(self, floor_id: str, rev: int) -> dict[str, Any] | None:
         found = next((v for v in self.history.get(floor_id, []) if v["rev"] == rev), None)
         return copy.deepcopy(found) if found else None
+
+    def samples(self, device: str | None = None, floor_id: str | None = None) -> list[dict[str, Any]]:
+        return [
+            copy.deepcopy(s)
+            for s in self.data["samples"]
+            if (device is None or s["device"] == device) and (floor_id is None or s["floor_id"] == floor_id)
+        ]
+
+    async def async_add_sample(self, sample: Any) -> dict[str, Any]:
+        valid = valid_sample(sample)
+        self.data["samples"].append(valid)
+        await self._store.async_save(self.data)
+        return copy.deepcopy(valid)
+
+    async def async_delete_sample(self, sample_id: str) -> bool:
+        before = len(self.data["samples"])
+        self.data["samples"] = [s for s in self.data["samples"] if s["id"] != sample_id]
+        if len(self.data["samples"]) == before:
+            return False
+        await self._store.async_save(self.data)
+        return True
 
     def snapshot(self) -> dict[str, Any]:
         return copy.deepcopy(self.data)

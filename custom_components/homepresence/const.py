@@ -20,6 +20,8 @@ CONF_ARRIVAL_GRACE: Final = "arrival_grace_minutes"  # coming home: arriving unt
 DEFAULT_ARRIVAL_GRACE: Final = 5
 CONF_FLOOR_PANEL: Final = "floor_plan_panel"  # "Floor plan" in the sidebar (admins only)
 DEFAULT_FLOOR_PANEL: Final = True
+CONF_FP_CONFIRM: Final = "fingerprint_confirm"  # equal fingerprint results in a row before the room changes
+DEFAULT_FP_CONFIRM: Final = 2
 CONF_PEOPLE: Final = "people"  # per person extras: {person entity: {trackers, rooms, faces, lock_users}}
 
 DEFAULT_FRIGATE_PREFIX: Final = "frigate"

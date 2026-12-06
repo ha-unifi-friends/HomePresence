@@ -30,6 +30,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from .fingerprint import FINGERPRINT, RoomGuess
 from .model import (
     ARRIVING,
     AWAY,
@@ -137,6 +138,7 @@ class PersonLocator:
         setup: Setup,
         now: float,
         learned: LearnedLR | None = None,
+        fingerprint: RoomGuess | None = None,
     ) -> PersonResult:
         t = setup.timings
         mem = self._mem.setdefault(person.id, _Memory())
@@ -223,6 +225,10 @@ class PersonLocator:
             area = s.attrs.get("area_id") or setup.area_of_name(s.state)
             if area and room is None:
                 room = (str(area), e, ROOM_SURE["room"])
+        # Bluetooth fingerprint (calibrated samples): better than Bermuda in calibrated areas; it has its own hysteresis
+        face = room is not None and room[1].startswith("face:")
+        if fingerprint is not None and not face and (fp_area := fingerprint.room(room[0] if room else None)):
+            room = (fp_area, FINGERPRINT, ROOM_SURE["fingerprint"])
         # fallback without a room sensor: the area of the Bluetooth scanner that hears the phone best – only when
         # fresh: Home Assistant keeps the old scanner until another one is clearly stronger (minutes late)
         if room is None and not person.rooms:
@@ -236,7 +242,7 @@ class PersonLocator:
         # hysteresis: a Bluetooth room jumps between neighbouring rooms – a new room must stay `room_settle`
         prev_area = mem.state if mem.state not in (HOME, ARRIVING, LEAVING, AWAY, UNKNOWN) else None
         settling = False
-        if room and prev_area and room[0] != prev_area and not room[1].startswith("face:"):
+        if room and prev_area and room[0] != prev_area and not room[1].startswith("face:") and room[1] != FINGERPRINT:
             if mem.pending is None or mem.pending[0] != room[0]:
                 mem.pending = (room[0], now)
             if now - mem.pending[1] < t.room_settle:
@@ -317,7 +323,14 @@ class PersonLocator:
         if room:
             state = room[0]
             res.sources.append(room[1])
-            src = seen(room[1]) if room[1] in signals else room[1].replace("@scanner", " – strongest Bluetooth scanner")
+            if room[1] == FINGERPRINT and fingerprint is not None:
+                src = f"Bluetooth fingerprint ({fingerprint.confidence:.0%} sure)"
+            else:
+                src = (
+                    seen(room[1])
+                    if room[1] in signals
+                    else room[1].replace("@scanner", " – strongest Bluetooth scanner")
+                )
             res.reasons.append(f"in {setup.areas.get(room[0], room[0])}: {src}")
             if settling and res.candidate_area:
                 res.reasons.append(f"maybe moving to {setup.areas.get(res.candidate_area, res.candidate_area)}")

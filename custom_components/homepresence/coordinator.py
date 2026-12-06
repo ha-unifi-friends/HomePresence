@@ -23,12 +23,23 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import repairs
-from .const import CONF_FRIGATE_PREFIX, CONF_GUEST_WIFI, DEFAULT_FRIGATE_PREFIX, DOMAIN, SAVE_DELAY, UPDATE_INTERVAL
+from .ble import address_of, rssi
+from .const import (
+    CONF_FP_CONFIRM,
+    CONF_FRIGATE_PREFIX,
+    CONF_GUEST_WIFI,
+    DEFAULT_FP_CONFIRM,
+    DEFAULT_FRIGATE_PREFIX,
+    DOMAIN,
+    SAVE_DELAY,
+    UPDATE_INTERVAL,
+)
 from .core import Engine, Result
+from .core.fingerprint import FINGERPRINT, FingerprintRooms, RoomGuess, Sample
 from .core.nuki import TOPIC_SUFFIX as NUKI_EVENT
 from .discovery import DOMAINS, EntityInfo, build_setup, entity_info, snapshot
 from .explain import EVENT_CHANGE, changes
-from .live import SIGNAL_LIVE
+from .live import SIGNAL_LIVE, tracked_devices
 
 LOGGER = logging.getLogger(__package__)
 
@@ -57,6 +68,8 @@ class PresenceCoordinator(DataUpdateCoordinator[Result]):
         self._unsubs: list[CALLBACK_TYPE] = []
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
         self._ent_reg = er.async_get(hass)
+        self.fp_rooms = FingerprintRooms(confirm=int(self.options.get(CONF_FP_CONFIRM, DEFAULT_FP_CONFIRM)))
+        self.fp_info: dict[str, tuple[str, RoomGuess]] = {}  # person → (device, fingerprint result)
 
     # ------------------------------------------------------------------------------------------- lifecycle
     async def async_start(self) -> None:
@@ -174,13 +187,69 @@ class PresenceCoordinator(DataUpdateCoordinator[Result]):
         super().async_update_listeners()
         async_dispatcher_send(self.hass, SIGNAL_LIVE)  # the floor plan card's live data
 
-    def room_info(self, _pid: str) -> dict[str, Any]:
-        """How the room of a person was found (extended by the Bluetooth fingerprint)."""
-        return {}
+    def room_info(self, pid: str) -> dict[str, Any]:
+        """How the room of a person was found: source, confidence and – with samples – the fingerprint."""
+        p = self.data.persons.get(pid) if self.data else None
+        if p is None or not p.area:
+            return {}
+        person = next((x for x in self.engine.setup.persons if x.id == pid), None)
+        if FINGERPRINT in p.sources:
+            src = FINGERPRINT
+        elif any(s.startswith("face:") for s in p.sources):
+            src = "camera"
+        elif any(s.endswith("@scanner") for s in p.sources):
+            src = "scanner"
+        elif person and set(person.rooms) & set(p.sources):
+            src = "bermuda"
+        else:
+            src = "other"
+        out: dict[str, Any] = {"room_source": src}
+        if pid in self.fp_info:
+            device, g = self.fp_info[pid]
+            out["fingerprint"] = {
+                "device": device,
+                "area_id": g.area,
+                "confidence": g.confidence,
+                "pending": g.pending,
+                "nearest": [
+                    {"sample": n.sample, "area_id": n.area, "distance_db": round(n.distance, 1)}
+                    for n in g.latest.neighbours
+                ],
+            }
+            if src == FINGERPRINT:
+                out["room_confidence"] = g.confidence
+        return out
+
+    @callback
+    def _update_fingerprints(self) -> None:
+        """The room of every tracked device by its fingerprint – only where samples exist."""
+        from .websocket import DATA_PLANS  # noqa: PLC0415 – the store lives with the floor plan
+
+        store = self.hass.data.get(DATA_PLANS)
+        raw = store.data["samples"] if store else []
+        self.engine.fingerprints = {}
+        self.fp_info = {}
+        if not raw:
+            return
+        every = [Sample(s["id"], s["area_id"], {k: v["median"] for k, v in s["rssi"].items()}) for s in raw]
+        own: dict[str, list[Sample]] = {}
+        for s, sample in zip(raw, every, strict=True):
+            own.setdefault(s["device"], []).append(sample)
+        seen = []
+        for d in tracked_devices(self.hass, self.engine.setup):
+            live = rssi(self.hass, address_of(self.hass, d["entities"]))
+            guess = self.fp_rooms.update(d["id"], live, own.get(d["id"]) or every)
+            seen.append(d["id"])
+            best = self.engine.fingerprints.get(d["person"])
+            if guess.area and (best is None or guess.confidence > best.confidence):
+                self.engine.fingerprints[d["person"]] = guess
+                self.fp_info[d["person"]] = (d["id"], guess)
+        self.fp_rooms.forget(seen)
 
     async def _async_update_data(self) -> Result:
         try:
             snap = snapshot(self.hass, self.info, self.options)
+            self._update_fingerprints()
             result = self.engine.evaluate(snap, time.time(), self.guest_mode)
         except Exception as err:
             LOGGER.exception("Evaluation failed")
