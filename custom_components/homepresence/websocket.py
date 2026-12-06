@@ -1,4 +1,6 @@
-"""WebSocket API of the floor plan: `homepresence/map/get`, `…/save_floor`, `…/delete_floor` (writing: admin only)."""
+"""WebSocket API of the floor plan: `homepresence/map/get`, `…/save_floor`, `…/delete_floor`, `…/history`, `…/version`.
+
+Reading the plan is open to every user; writing and the versions are for admins."""
 
 from __future__ import annotations
 
@@ -44,7 +46,8 @@ def _floor_id(hass: HomeAssistant, value: Any) -> str:
 @websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/get"})
 @callback
 def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    connection.send_result(msg["id"], {"map": plans(hass).snapshot(), **_registry(hass)})
+    store = plans(hass)
+    connection.send_result(msg["id"], {"map": store.snapshot(), "revs": store.revs(), **_registry(hass)})
 
 
 @websocket_api.require_admin
@@ -59,7 +62,7 @@ async def ws_save_floor(hass: HomeAssistant, connection: websocket_api.ActiveCon
     except vol.Invalid as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
         return
-    connection.send_result(msg["id"], {"floor_id": fid, "floor": floor})
+    connection.send_result(msg["id"], {"floor_id": fid, "floor": floor, "rev": plans(hass).rev(fid)})
 
 
 @websocket_api.require_admin
@@ -70,7 +73,29 @@ async def ws_delete_floor(hass: HomeAssistant, connection: websocket_api.ActiveC
     if not deleted:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no plan for this floor")
         return
-    connection.send_result(msg["id"], {"floor_id": msg["floor_id"]})
+    connection.send_result(msg["id"], {"floor_id": msg["floor_id"], "rev": plans(hass).rev(str(msg["floor_id"]))})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): f"{PREFIX}/history", vol.Required("floor_id"): str})
+@callback
+def ws_history(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    fid = str(msg["floor_id"])
+    connection.send_result(msg["id"], {"floor_id": fid, "versions": plans(hass).versions(fid)})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{PREFIX}/version", vol.Required("floor_id"): str, vol.Required("rev"): int}
+)
+@callback
+def ws_version(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """One earlier version – the editor loads it as a draft; saving it makes it the plan again (a new version)."""
+    version = plans(hass).version(str(msg["floor_id"]), msg["rev"])
+    if version is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such version")
+        return
+    connection.send_result(msg["id"], {"floor_id": msg["floor_id"], **version})
 
 
 async def async_setup_floorplans(hass: HomeAssistant) -> None:
@@ -80,5 +105,5 @@ async def async_setup_floorplans(hass: HomeAssistant) -> None:
     store = FloorPlans(hass)
     await store.async_load()
     hass.data[DATA_PLANS] = store
-    for command in (ws_get, ws_save_floor, ws_delete_floor):
+    for command in (ws_get, ws_save_floor, ws_delete_floor, ws_history, ws_version):
         websocket_api.async_register_command(hass, command)

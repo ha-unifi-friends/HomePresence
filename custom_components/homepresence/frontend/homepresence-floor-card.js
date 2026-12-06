@@ -26,7 +26,16 @@ const TEXT = {
     delete_floor: "Delete plan",
     confirm_delete: "Delete the plan of this floor?",
     confirm_discard: "Discard unsaved changes?",
-    saved: "Saved.",
+    saved: "Saved as version {rev}.",
+    history: "Versions",
+    no_versions: "No versions yet – every save adds one.",
+    version: "Version",
+    current: "current",
+    deleted: "deleted",
+    load: "Load",
+    v_areas: "Areas",
+    v_pins: "Devices",
+    loaded: "Version {rev} loaded – Save makes it the current plan again.",
     floor: "Floor",
     no_floor: "Without floor",
     grid: "Grid",
@@ -39,7 +48,15 @@ const TEXT = {
     other_areas: "Other floors",
     hint_select: "Tap a rectangle to select it; drag it or its corners. Drag the corners of the wall.",
     hint_outline: "Tap to add corners of the outer wall. Tap the first corner to finish.",
-    hint_rect: "Drag a rectangle for the chosen area. An area may have several (L shape).",
+    hint_rect:
+      "Drag a rectangle for the chosen area – several of one area become one room (L shape). Drag the selected one or its corners to adjust it.",
+    t_scale: "Scale",
+    hint_scale:
+      "Draw a line along something you know – e.g. a wall of a room – then enter its real length. The whole plan is resized.",
+    line: "Line",
+    real_length: "Real length",
+    apply: "Apply",
+    scaled: "Plan resized ×{f}.",
     hint_away: "Drag the rectangle where people who are away are shown (outside the house).",
     undo_point: "Remove last corner",
     clear_outline: "Clear wall",
@@ -79,7 +96,16 @@ const TEXT = {
     delete_floor: "Grundriss löschen",
     confirm_delete: "Den Grundriss dieses Stockwerks löschen?",
     confirm_discard: "Ungespeicherte Änderungen verwerfen?",
-    saved: "Gespeichert.",
+    saved: "Als Version {rev} gespeichert.",
+    history: "Versionen",
+    no_versions: "Noch keine Versionen – jedes Speichern legt eine an.",
+    version: "Version",
+    current: "aktuell",
+    deleted: "gelöscht",
+    load: "Laden",
+    v_areas: "Bereiche",
+    v_pins: "Geräte",
+    loaded: "Version {rev} geladen – Speichern macht sie wieder zum aktuellen Plan.",
     floor: "Stockwerk",
     no_floor: "Ohne Stockwerk",
     grid: "Raster",
@@ -92,7 +118,15 @@ const TEXT = {
     other_areas: "Andere Stockwerke",
     hint_select: "Rechteck antippen zum Auswählen; verschieben oder an den Ecken ziehen. Wand-Ecken lassen sich ziehen.",
     hint_outline: "Tippen setzt Ecken der Aussenwand. Erste Ecke antippen schliesst sie.",
-    hint_rect: "Rechteck für den gewählten Bereich aufziehen. Ein Bereich darf mehrere haben (L-Form).",
+    hint_rect:
+      "Rechteck für den gewählten Bereich aufziehen – mehrere eines Bereichs werden ein Raum (L-Form). Das gewählte verschieben oder an den Ecken anpassen.",
+    t_scale: "Massstab",
+    hint_scale:
+      "Eine Linie entlang einer bekannten Strecke ziehen – z. B. einer Raumwand – und ihre echte Länge eingeben. Der ganze Plan wird umgerechnet.",
+    line: "Linie",
+    real_length: "Echte Länge",
+    apply: "Anwenden",
+    scaled: "Plan umgerechnet ×{f}.",
     hint_away: "Rechteck aufziehen, in dem Abwesende erscheinen (ausserhalb des Hauses).",
     undo_point: "Letzte Ecke entfernen",
     clear_outline: "Wand löschen",
@@ -160,6 +194,82 @@ function extentOf(floor, bgSize) {
     h = Math.max(h, bg.y + (bgSize.h * bg.scale) / 100);
   }
   return { w, h };
+}
+
+/** Outline of a room made of several rectangles: the parts of their edges with no other rectangle outside them. */
+function unionEdges(rects) {
+  const eps = 1e-6;
+  const segs = [];
+  rects.forEach((a, i) => {
+    const sides = [
+      ["h", a.y, a.x, a.x + a.w, -1],
+      ["h", a.y + a.h, a.x, a.x + a.w, 1],
+      ["v", a.x, a.y, a.y + a.h, -1],
+      ["v", a.x + a.w, a.y, a.y + a.h, 1],
+    ];
+    for (const [dir, c, s0, s1, sign] of sides) {
+      const out = c + sign * eps;
+      let parts = [[s0, s1]];
+      rects.forEach((b, j) => {
+        if (j === i) return;
+        const [b0, b1, c0, c1] = dir === "h" ? [b.x, b.x + b.w, b.y, b.y + b.h] : [b.y, b.y + b.h, b.x, b.x + b.w];
+        if (!(out > c0 && out < c1)) return;
+        parts = parts.flatMap(([p0, p1]) => {
+          if (b1 <= p0 || b0 >= p1) return [[p0, p1]];
+          const keep = [];
+          if (b0 > p0) keep.push([p0, b0]);
+          if (b1 < p1) keep.push([b1, p1]);
+          return keep;
+        });
+      });
+      for (const [p0, p1] of parts) if (p1 - p0 > eps) segs.push(dir === "h" ? [p0, c, p1, c] : [c, p0, c, p1]);
+    }
+  });
+  return segs.map(([x1, y1, x2, y2]) => `M ${x1} ${y1} L ${x2} ${y2}`).join(" ");
+}
+
+const inside = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+
+/** Drop rectangles that lie completely in another of the same room; wall pins follow the new indexes. */
+function pruneRects(floor) {
+  floor.areas.forEach((a) => {
+    const keep = a.rects.map((r, i) => !a.rects.some((o, j) => j !== i && inside(r, o) && (!inside(o, r) || j < i)));
+    const index = [];
+    let n = 0;
+    keep.forEach((k, i) => (index[i] = k ? n++ : -1));
+    for (const pin of Object.values(floor.pins)) {
+      const m = pin.wall && pin.wall.match(/^area:(.+):(\d+):([nesw])$/);
+      if (!m || m[1] !== a.area_id) continue;
+      const ni = index[Number(m[2])];
+      if (ni === undefined || ni < 0) {
+        delete pin.wall; // its rectangle is gone: keep the last position
+        delete pin.offset;
+      } else pin.wall = `area:${m[1]}:${ni}:${m[3]}`;
+    }
+    a.rects = a.rects.filter((_r, i) => keep[i]);
+  });
+  floor.virtual_zones.forEach((z) => {
+    z.rects = z.rects.filter((r, i) => !z.rects.some((o, j) => j !== i && inside(r, o) && (!inside(o, r) || j < i)));
+  });
+  return floor;
+}
+
+/** The whole plan resized around its origin (a line of known length was measured). */
+function scaleFloor(floor, f) {
+  const sr = (r) => ({ x: r2(r.x * f), y: r2(r.y * f), w: r2(r.w * f), h: r2(r.h * f) });
+  floor.outline = floor.outline.map(([x, y]) => [r2(x * f), r2(y * f)]);
+  floor.areas.forEach((a) => (a.rects = a.rects.map(sr)));
+  floor.virtual_zones.forEach((z) => (z.rects = z.rects.map(sr)));
+  for (const pin of Object.values(floor.pins)) {
+    pin.x = r2(pin.x * f);
+    pin.y = r2(pin.y * f);
+    if (pin.offset !== undefined) pin.offset = r2(pin.offset * f);
+  }
+  const bg = floor.background;
+  bg.x = r2(bg.x * f);
+  bg.y = r2(bg.y * f);
+  bg.scale = Math.round(bg.scale * f * 10000) / 10000;
+  return floor;
 }
 
 // ------------------------------------------------------------------------------------------------ walls
@@ -285,6 +395,9 @@ class HomePresenceFloorCard extends LitElement {
     _sel: { state: true },
     _preview: { state: true },
     _msg: { state: true },
+    _history: { state: true },
+    _measure: { state: true },
+    _realLength: { state: true },
     _error: { state: true },
     _bgSize: { state: true },
     _dirty: { state: true },
@@ -317,6 +430,10 @@ class HomePresenceFloorCard extends LitElement {
     this._type = "all";
     this._search = "";
     this._listDrag = null;
+    this._revs = {};
+    this._history = null;
+    this._measure = null;
+    this._realLength = "";
   }
 
   static getStubConfig(hass) {
@@ -333,10 +450,11 @@ class HomePresenceFloorCard extends LitElement {
     return 6;
   }
 
-  _t(key) {
+  _t(key, params) {
     const lang = ((this.hass && (this.hass.locale?.language || this.hass.language)) || "en").slice(0, 2);
     const texts = LANGUAGES.includes(lang) ? TEXT[lang] : TEXT.en;
-    return texts[key] || TEXT.en[key] || key;
+    const text = texts[key] || TEXT.en[key] || key;
+    return params ? text.replace(/\{(\w+)\}/g, (_, k) => String(params[k])) : text;
   }
 
   updated(changed) {
@@ -349,6 +467,7 @@ class HomePresenceFloorCard extends LitElement {
       const res = await this.hass.callWS({ type: `${WS}/get` });
       this._map = res.map;
       this._meta = { floors: res.floors, areas: res.areas };
+      this._revs = res.revs || {};
       this._floorId = (this._config && this._config.floor) || (res.floors[0] && res.floors[0].floor_id) || NO_FLOOR;
     } catch (err) {
       this._error = (err && err.message) || String(err);
@@ -443,12 +562,23 @@ class HomePresenceFloorCard extends LitElement {
               x=${r.x} y=${r.y} width=${r.w} height=${r.h} data-kind="rect" data-group="zone" data-gi=${gi} data-ri=${ri} />`,
           ),
         )}
-        ${floor.areas.map((a, gi) =>
-          a.rects.map(
-            (r, ri) => svg`<rect class="area ${a.outdoor ? "outdoor" : ""} ${sel && sel.group === "area" && sel.gi === gi && sel.ri === ri ? "sel" : ""}"
-              x=${r.x} y=${r.y} width=${r.w} height=${r.h} data-kind="rect" data-group="area" data-gi=${gi} data-ri=${ri} />`,
-          ),
+        ${floor.areas.map(
+          (a, gi) => svg`<g class="room ${a.outdoor ? "outdoor" : ""}">
+            <g class="room-fill">
+              ${a.rects.map(
+                (r, ri) => svg`<rect x=${r.x} y=${r.y} width=${r.w} height=${r.h}
+                  data-kind="rect" data-group="area" data-gi=${gi} data-ri=${ri} />`,
+              )}
+            </g>
+            <path class="room-edge" d=${unionEdges(a.rects)} />
+          </g>`,
         )}
+        ${sel && sel.group === "area" && floor.areas[sel.gi] && floor.areas[sel.gi].rects[sel.ri]
+          ? (() => {
+              const r = floor.areas[sel.gi].rects[sel.ri];
+              return svg`<rect class="sel-rect" x=${r.x} y=${r.y} width=${r.w} height=${r.h} />`;
+            })()
+          : nothing}
         ${floor.areas.map((a) => {
           const r = largest(a.rects);
           return svg`<text class="label" x=${r.x + r.w / 2} y=${r.y + r.h / 2} font-size=${label}>${this._areaName(a.area_id)}</text>`;
@@ -517,7 +647,7 @@ class HomePresenceFloorCard extends LitElement {
       out.push(svg`<polyline class="outline-open" points=${floor.outline.map((p) => p.join(",")).join(" ")} />`);
     }
     const r = this._selRect();
-    if (r && this._tool === "select") {
+    if (r && ["select", "rect", "away"].includes(this._tool)) {
       for (const [c, x, y] of [
         ["nw", r.x, r.y],
         ["ne", r.x + r.w, r.y],
@@ -526,6 +656,14 @@ class HomePresenceFloorCard extends LitElement {
       ]) {
         out.push(svg`<circle class="handle" cx=${x} cy=${y} r=${hr} data-kind="handle" data-corner=${c} />`);
       }
+    }
+    if (this._tool === "scale" && this._measure) {
+      const { a, b } = this._measure;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      out.push(svg`<line class="measure" x1=${a.x} y1=${a.y} x2=${b.x} y2=${b.y} />
+        <circle class="measure-end" cx=${a.x} cy=${a.y} r=${hr * 0.7} />
+        <circle class="measure-end" cx=${b.x} cy=${b.y} r=${hr * 0.7} />
+        <text class="measure-label" x=${(a.x + b.x) / 2} y=${(a.y + b.y) / 2 - hr * 1.5} font-size=${label}>${len.toFixed(2)} m</text>`);
     }
     if (this._preview) {
       const p = this._preview;
@@ -559,10 +697,17 @@ class HomePresenceFloorCard extends LitElement {
             ${[0.25, 0.5].map((g) => html`<option value=${g} ?selected=${g === this._grid}>${g} m</option>`)}
           </select>
         </label>
+        ${this._revs[this._floorId] ? html`<span class="rev">${this._t("version")} ${this._revs[this._floorId]}</span>` : nothing}
         ${this._dirty ? html`<span class="dirty">● ${this._t("unsaved")}</span>` : nothing}
+        <span class="spacer"></span>
+        <button class=${this._history ? "on" : ""} @click=${this._toggleHistory}>${this._t("history")}</button>
+        <button @click=${this._cancel}>${this._t("cancel")}</button>
+        <button class="primary" @click=${this._save}>${this._t("save")}</button>
       </div>
+      ${this._msg ? html`<div class="msg ${this._msg.error ? "error" : "ok"}">${this._msg.text}</div>` : nothing}
+      ${this._history ? this._renderHistory() : nothing}
       <div class="toolbar tools">
-        ${["select", "outline", "rect", "away", "place"].map(
+        ${["select", "outline", "rect", "away", "scale", "place"].map(
           (t) => html`<button class="tool ${this._tool === t ? "on" : ""}" @click=${() => this._setTool(t)}>
             ${this._t(`t_${t}`)}
           </button>`,
@@ -571,11 +716,21 @@ class HomePresenceFloorCard extends LitElement {
       ${this._tool === "rect"
         ? html`<div class="toolbar">
             <label>${this._t("area")}
-              <select @change=${(e) => (this._areaId = e.target.value)}>
+              <select @change=${this._pickArea}>
                 ${here.map(opt)}
                 ${others.length ? html`<optgroup label=${this._t("other_areas")}>${others.map(opt)}</optgroup>` : nothing}
               </select>
             </label>
+          </div>`
+        : nothing}
+      ${this._tool === "scale" && this._measure && !this._drag
+        ? html`<div class="toolbar">
+            <span>${this._t("line")}: ${this._measureLength().toFixed(2)} m</span>
+            <label>${this._t("real_length")}
+              <input class="len" type="number" min="0.1" step="0.01" .value=${this._realLength || ""}
+                @input=${(e) => (this._realLength = e.target.value)} @keydown=${(e) => e.key === "Enter" && this._applyScale()} />
+              m</label>
+            <button class="small primary" ?disabled=${!(Number(this._realLength) > 0)} @click=${this._applyScale}>${this._t("apply")}</button>
           </div>`
         : nothing}
       ${this._tool === "outline"
@@ -628,15 +783,63 @@ class HomePresenceFloorCard extends LitElement {
           </label>`,
         )}
       </details>
-      ${this._msg ? html`<div class="msg ${this._msg.error ? "error" : "ok"}">${this._msg.text}</div>` : nothing}
       <div class="toolbar actions">
-        <button class="primary" @click=${this._save}>${this._t("save")}</button>
-        <button @click=${this._cancel}>${this._t("cancel")}</button>
         ${this._map.floors[this._floorId]
           ? html`<button class="danger" @click=${this._deleteFloor}>${this._t("delete_floor")}</button>`
           : nothing}
       </div>
     `;
+  }
+
+  _renderHistory() {
+    const versions = this._history.versions;
+    if (!versions) return html`<div class="history"><div class="hint">${this._t("loading")}</div></div>`;
+    if (!versions.length) return html`<div class="history"><div class="hint">${this._t("no_versions")}</div></div>`;
+    const current = this._revs[this._floorId];
+    return html`<ul class="history">
+      ${versions.map(
+        (v) => html`<li>
+          <span class="v">${this._t("version")} ${v.rev}</span>
+          <span class="when">${new Date(v.saved_at).toLocaleString()}</span>
+          <span class="what">${this._t("v_areas")}: ${v.areas} · ${this._t("v_pins")}: ${v.pins}</span>
+          ${v.deleted ? html`<span class="tag danger">${this._t("deleted")}</span>` : nothing}
+          ${v.rev === current && !v.deleted ? html`<span class="tag">${this._t("current")}</span>` : nothing}
+          <button class="small" @click=${() => this._loadVersion(v.rev)}>${this._t("load")}</button>
+        </li>`,
+      )}
+    </ul>`;
+  }
+
+  async _toggleHistory() {
+    if (this._history) {
+      this._history = null;
+      return;
+    }
+    this._history = { versions: null };
+    try {
+      const res = await this.hass.callWS({ type: `${WS}/history`, floor_id: this._floorId });
+      this._history = { versions: res.versions };
+    } catch (err) {
+      this._history = null;
+      this._msg = { text: (err && err.message) || String(err), error: true };
+    }
+  }
+
+  async _loadVersion(rev) {
+    if (this._dirty && !confirm(this._t("confirm_discard"))) return;
+    try {
+      const res = await this.hass.callWS({ type: `${WS}/version`, floor_id: this._floorId, rev });
+      this._draft = { ...emptyFloor(), ...clone(res.floor) };
+      this._sel = null;
+      this._pinSel = null;
+      this._armed = null;
+      this._history = null;
+      this._dirty = true;
+      this._msg = { text: this._t("loaded", { rev }) };
+      this._loadBg(this._draft.background.url);
+    } catch (err) {
+      this._msg = { text: (err && err.message) || String(err), error: true };
+    }
   }
 
   _renderEntityList() {
@@ -766,6 +969,7 @@ class HomePresenceFloorCard extends LitElement {
     this._armed = null;
     this._dirty = false;
     this._msg = null;
+    this._history = null;
     const here = this._meta.areas.find((a) => a.floor_id === fid) || this._meta.areas[0];
     this._areaId = here ? here.area_id : null;
     this._listArea = this._areaId;
@@ -783,10 +987,49 @@ class HomePresenceFloorCard extends LitElement {
 
   _setTool(t) {
     this._tool = t;
+    this._measure = null;
+    this._realLength = "";
     this._sel = null;
     this._pinSel = null;
     this._armed = null;
     this._preview = null;
+  }
+
+  _pickArea(e) {
+    this._areaId = e.target.value;
+    this._sel = null; // a new area starts with a new rectangle, also at a corner of the previous one
+  }
+
+  _measureLength() {
+    const m = this._measure;
+    return m ? Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y) : 0;
+  }
+
+  /** A measured point snaps to a corner of the wall or of a room nearby, else stays where it is. */
+  _snapCorner(p) {
+    const d = this._draft;
+    const corners = [...d.outline.map(([x, y]) => ({ x, y }))];
+    for (const { r } of rectsOf(d))
+      corners.push({ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x, y: r.y + r.h }, { x: r.x + r.w, y: r.y + r.h });
+    let best = null;
+    let dist = Math.max(0.3, this._grid);
+    for (const c of corners) {
+      const dd = Math.hypot(c.x - p.x, c.y - p.y);
+      if (dd < dist) [best, dist] = [c, dd];
+    }
+    return best ? { ...best } : { x: r2(p.x), y: r2(p.y) };
+  }
+
+  _applyScale() {
+    const len = this._measureLength();
+    const real = Number(this._realLength);
+    if (!(len > 0.05) || !(real > 0)) return;
+    const f = real / len;
+    this._draft = scaleFloor(clone(this._draft), f);
+    this._measure = null;
+    this._realLength = "";
+    this._changed();
+    this._msg = { text: this._t("scaled", { f: f.toFixed(3) }) };
   }
 
   _changed() {
@@ -932,7 +1175,30 @@ class HomePresenceFloorCard extends LitElement {
       ev.preventDefault();
       return;
     }
+    if (this._tool === "scale") {
+      const a = this._snapCorner(p);
+      this._measure = { a, b: a };
+      this._drag = { mode: "measure" };
+      capture();
+      ev.preventDefault();
+      return;
+    }
     if (this._tool === "rect" || this._tool === "away") {
+      // the selected rectangle can be adjusted right away: its corners resize it, dragging it moves it
+      const s = this._sel;
+      const own = s && (this._tool === "away" ? s.group === "zone" : s.group === "area" && this._draft.areas[s.gi].area_id === this._areaId);
+      if (ds.kind === "handle" && own) {
+        this._drag = { mode: "resize", corner: ds.corner, orig: { ...this._selRect() } };
+        capture();
+        ev.preventDefault();
+        return;
+      }
+      if (ds.kind === "rect" && own && s.group === ds.group && s.gi === Number(ds.gi) && s.ri === Number(ds.ri)) {
+        this._drag = { mode: "move", p0: p, orig: { ...this._selRect() } };
+        capture();
+        ev.preventDefault();
+        return;
+      }
       if (this._tool === "rect" && !this._areaId) return;
       this._drag = { mode: "new", p0: { x: this._snap(p.x), y: this._snap(p.y) } };
       this._preview = { ...this._drag.p0, w: 0, h: 0 };
@@ -956,6 +1222,10 @@ class HomePresenceFloorCard extends LitElement {
         w: r2(Math.abs(x - drag.p0.x)),
         h: r2(Math.abs(y - drag.p0.y)),
       };
+      return;
+    }
+    if (drag.mode === "measure") {
+      this._measure = { a: this._measure.a, b: this._snapCorner(p) };
       return;
     }
     if (drag.mode === "vertex") {
@@ -998,6 +1268,12 @@ class HomePresenceFloorCard extends LitElement {
         /* not captured */
       }
     }
+    if (drag && drag.mode === "measure") {
+      if (this._measureLength() < 0.05) this._measure = null;
+      else this._measure = { ...this._measure }; // re-render: the length input appears once the line is done
+      if (this._measure) this.updateComplete.then(() => this.renderRoot.querySelector("input.len")?.focus());
+      return;
+    }
     if (!drag || drag.mode !== "new") return;
     const p = this._preview;
     this._preview = null;
@@ -1011,11 +1287,8 @@ class HomePresenceFloorCard extends LitElement {
         gi = d.areas.length - 1;
       }
       d.areas[gi].rects.push(rect);
-      // right after drawing an area: its devices, ready to be placed
-      this._tool = "place";
-      this._listArea = this._areaId;
-      this._allAreas = false;
-      this._sel = null;
+      // stay in the area tool: the new rectangle is selected and can be adjusted; devices come later
+      this._sel = { group: "area", gi, ri: d.areas[gi].rects.length - 1 };
     } else {
       let gi = d.virtual_zones.findIndex((z) => z.type === "away");
       if (gi < 0) {
@@ -1044,7 +1317,7 @@ class HomePresenceFloorCard extends LitElement {
 
   // -------------------------------------------------------------------------------------------- save
   async _save() {
-    const floor = clone(this._draft);
+    const floor = pruneRects(clone(this._draft));
     for (const [eid, pin] of Object.entries(floor.pins)) {
       if (!pin.wall) continue;
       const e = walls(floor).find((w) => w.ref === pin.wall);
@@ -1061,9 +1334,11 @@ class HomePresenceFloorCard extends LitElement {
     try {
       const res = await this.hass.callWS({ type: `${WS}/save_floor`, floor_id: this._floorId, floor });
       this._map = { ...this._map, floors: { ...this._map.floors, [res.floor_id]: res.floor } };
+      this._revs = { ...this._revs, [res.floor_id]: res.rev };
       this._draft = clone(res.floor);
       this._dirty = false;
-      this._msg = { text: this._t("saved") };
+      this._history = null;
+      this._msg = { text: this._t("saved", { rev: res.rev }) };
     } catch (err) {
       this._msg = { text: (err && err.message) || String(err), error: true };
     }
@@ -1073,6 +1348,7 @@ class HomePresenceFloorCard extends LitElement {
     if (this._dirty && !confirm(this._t("confirm_discard"))) return;
     this._edit = false;
     this._draft = null;
+    this._history = null;
     this._sel = null;
     this._dirty = false;
     this._msg = null;
@@ -1083,7 +1359,9 @@ class HomePresenceFloorCard extends LitElement {
   async _deleteFloor() {
     if (!confirm(this._t("confirm_delete"))) return;
     try {
-      await this.hass.callWS({ type: `${WS}/delete_floor`, floor_id: this._floorId });
+      const res = await this.hass.callWS({ type: `${WS}/delete_floor`, floor_id: this._floorId });
+      this._revs = { ...this._revs, [this._floorId]: res.rev };
+      this._history = null;
       const floors = { ...this._map.floors };
       delete floors[this._floorId];
       this._map = { ...this._map, floors };
@@ -1274,15 +1552,43 @@ class HomePresenceFloorCard extends LitElement {
       stroke-width: 0.1;
       stroke-dasharray: 0.3 0.2;
     }
-    .area {
-      fill: var(--primary-color, #03a9f4);
-      fill-opacity: 0.12;
-      stroke: var(--primary-color, #03a9f4);
-      stroke-width: 0.05;
+    .room {
+      color: var(--primary-color, #03a9f4);
     }
-    .area.outdoor {
-      fill: var(--success-color, #4caf50);
-      stroke: var(--success-color, #4caf50);
+    .room.outdoor {
+      color: var(--success-color, #4caf50);
+    }
+    .room-fill {
+      fill: currentColor;
+      opacity: 0.12;
+    }
+    .room-edge {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 0.06;
+      stroke-linecap: square;
+      pointer-events: none;
+    }
+    .sel-rect {
+      fill: none;
+      stroke: var(--accent-color, #ff9800);
+      stroke-width: 0.1;
+      stroke-dasharray: 0.2 0.15;
+      pointer-events: none;
+    }
+    .measure {
+      stroke: var(--warning-color, #ff9800);
+      stroke-width: 0.08;
+    }
+    .measure-end {
+      fill: var(--warning-color, #ff9800);
+    }
+    .measure-label {
+      fill: var(--warning-color, #ff9800);
+      text-anchor: middle;
+      paint-order: stroke;
+      stroke: var(--card-background-color, #fff);
+      stroke-width: 0.08;
     }
     .zone {
       fill: var(--secondary-text-color, #888);
@@ -1291,7 +1597,7 @@ class HomePresenceFloorCard extends LitElement {
       stroke-width: 0.05;
       stroke-dasharray: 0.25 0.15;
     }
-    .editing .area,
+    .editing .room-fill rect,
     .editing .zone {
       cursor: move;
     }
@@ -1381,6 +1687,58 @@ class HomePresenceFloorCard extends LitElement {
       border-color: var(--primary-color, #03a9f4);
       color: var(--text-primary-color, #fff);
     }
+    button.on {
+      border-color: var(--primary-color, #03a9f4);
+      color: var(--primary-color, #03a9f4);
+    }
+    .spacer {
+      flex: 1;
+    }
+    .rev {
+      font-size: 0.85em;
+      color: var(--secondary-text-color, #666);
+    }
+    ul.history {
+      list-style: none;
+      margin: 4px 0 8px;
+      padding: 0;
+      max-height: 240px;
+      overflow-y: auto;
+      border: 1px solid var(--divider-color, #ccc);
+      border-radius: 6px;
+    }
+    ul.history li {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--divider-color, #eee);
+      font-size: 0.9em;
+    }
+    ul.history li:last-child {
+      border-bottom: none;
+    }
+    ul.history .v {
+      font-weight: 500;
+      min-width: 5.5em;
+    }
+    ul.history .when,
+    ul.history .what {
+      color: var(--secondary-text-color, #666);
+    }
+    ul.history button {
+      margin-left: auto;
+    }
+    .tag {
+      font-size: 0.8em;
+      padding: 1px 6px;
+      border-radius: 8px;
+      background: var(--secondary-background-color, #eee);
+    }
+    .tag.danger {
+      color: var(--error-color, #db4437);
+    }
     button.danger {
       color: var(--error-color, #db4437);
     }
@@ -1417,6 +1775,9 @@ class HomePresenceFloorCard extends LitElement {
     .dirty {
       color: var(--warning-color, #ff9800);
       font-size: 0.85em;
+    }
+    input.len {
+      width: 6em;
     }
     .actions {
       justify-content: flex-end;

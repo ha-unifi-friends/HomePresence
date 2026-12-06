@@ -19,6 +19,10 @@ A pin may sit on a wall (windows, doors, locks): `wall` names the edge – `outl
 `area:<area_id>:<rect index>:<n|e|s|w>` – `offset` is the distance from the edge's start in metres and `angle` its
 direction (0 = horizontal, 90 = vertical). The card places it from the wall, so it moves along when the wall moves;
 `x`/`y` are the last position, used when the wall no longer exists.
+
+Every save is a version: `.storage/homepresence.map_history` keeps the last `MAX_VERSIONS` states of each floor
+(`{"<floor_id>": [{"rev": n, "saved_at": iso, "deleted": false, "floor": {…}}, …]}`, oldest first). Deleting a plan
+adds the last state as a version marked `deleted`, so it can be brought back. Saving an unchanged plan adds nothing.
 """
 
 from __future__ import annotations
@@ -30,10 +34,13 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 
 STORAGE_KEY = f"{DOMAIN}.map"
+HISTORY_KEY = f"{DOMAIN}.map_history"
+MAX_VERSIONS = 30  # per floor
 STORAGE_VERSION = 1
 DATA_VERSION = 1
 NO_FLOOR = "_none"  # areas without an HA floor
@@ -134,27 +141,103 @@ class _Store(Store[dict[str, Any]]):
         return normalize(old_data)
 
 
+def _history(data: Any) -> dict[str, list[dict[str, Any]]]:
+    """Stored versions → only entries that are still valid (a broken one is dropped, not fatal)."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    if not isinstance(data, dict):
+        return out
+    for fid, versions in data.items():
+        if not isinstance(versions, list):
+            continue
+        for v in versions:
+            try:
+                entry = {
+                    "rev": int(v["rev"]),
+                    "saved_at": str(v["saved_at"]),
+                    "deleted": bool(v.get("deleted", False)),
+                    "floor": valid_floor(v["floor"]),
+                }
+            except (KeyError, TypeError, ValueError, vol.Invalid):
+                continue
+            out.setdefault(str(fid), []).append(entry)
+    return out
+
+
+def summary(version: dict[str, Any]) -> dict[str, Any]:
+    """A version without its plan – what the history list shows."""
+    floor = version["floor"]
+    return {
+        "rev": version["rev"],
+        "saved_at": version["saved_at"],
+        "deleted": version["deleted"],
+        "areas": len(floor["areas"]),
+        "pins": len(floor["pins"]),
+    }
+
+
 class FloorPlans:
-    """The floor plan store of the installation (one, independent of the config entry)."""
+    """The floor plan store of the installation (one, independent of the config entry), with its versions."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         self._store = _Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._history_store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, HISTORY_KEY)
         self.data: dict[str, Any] = empty_map()
+        self.history: dict[str, list[dict[str, Any]]] = {}
 
     async def async_load(self) -> None:
         self.data = normalize(await self._store.async_load())
+        self.history = _history(await self._history_store.async_load())
+
+    def rev(self, floor_id: str) -> int:
+        """Number of the latest version of a floor (0: none yet)."""
+        versions = self.history.get(floor_id)
+        return versions[-1]["rev"] if versions else 0
+
+    def revs(self) -> dict[str, int]:
+        return {fid: self.rev(fid) for fid in self.history}
+
+    def _add_version(self, floor_id: str, floor: dict[str, Any], *, deleted: bool = False) -> bool:
+        versions = self.history.setdefault(floor_id, [])
+        if versions and not deleted and not versions[-1]["deleted"] and versions[-1]["floor"] == floor:
+            return False  # nothing changed
+        versions.append(
+            {
+                "rev": self.rev(floor_id) + 1,
+                "saved_at": dt_util.utcnow().isoformat(timespec="seconds"),
+                "deleted": deleted,
+                "floor": copy.deepcopy(floor),
+            }
+        )
+        del versions[:-MAX_VERSIONS]
+        return True
 
     async def async_save_floor(self, floor_id: str, floor: Any) -> dict[str, Any]:
         valid = valid_floor(floor)
+        previous = self.data["floors"].get(floor_id)
+        if previous is not None and not self.history.get(floor_id):
+            self._add_version(floor_id, previous)  # a plan from before versions existed: keep it as version 1
         self.data["floors"][floor_id] = valid
         await self._store.async_save(self.data)
+        if self._add_version(floor_id, valid):
+            await self._history_store.async_save(self.history)
         return copy.deepcopy(valid)
 
     async def async_delete_floor(self, floor_id: str) -> bool:
-        if self.data["floors"].pop(floor_id, None) is None:
+        floor = self.data["floors"].pop(floor_id, None)
+        if floor is None:
             return False
         await self._store.async_save(self.data)
+        self._add_version(floor_id, floor, deleted=True)
+        await self._history_store.async_save(self.history)
         return True
+
+    def versions(self, floor_id: str) -> list[dict[str, Any]]:
+        """The versions of a floor, newest first, without their plans."""
+        return [summary(v) for v in reversed(self.history.get(floor_id, []))]
+
+    def version(self, floor_id: str, rev: int) -> dict[str, Any] | None:
+        found = next((v for v in self.history.get(floor_id, []) if v["rev"] == rev), None)
+        return copy.deepcopy(found) if found else None
 
     def snapshot(self) -> dict[str, Any]:
         return copy.deepcopy(self.data)
