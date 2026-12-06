@@ -166,6 +166,16 @@ für dasselbe Handy ist kein zweiter Zeuge (zählt einen Viertel) und wird nie a
 steht er in `candidate_area`, und der Grund sagt «maybe moving to …». Springt der Raum zurück, wird er vergessen. Ein
 Gesicht auf einer Innenkamera wechselt den Raum sofort.
 
+**Fingerprint (Kalibrierung):** Im Kalibriermodus der Karte wird ein Gerät an eine Stelle gelegt und die Stelle im Plan
+angetippt; 30 s lang wird jede Sekunde gelesen, wie stark jeder Scanner es hört (öffentliche API
+`bluetooth.async_scanner_devices_by_address`, die rotierende Adresse kommt aus Bermudas `current_mac` bzw. Private BLE
+`current_address`). Die Probe speichert pro Scanner den Median und die Anzahl; Scanner mit weniger als 5 Werten fallen
+weg. Live: Vektor über alle Scanner (fehlend = −100 dBm), euklidischer Abstand zu jeder Probe, die 3 nächsten stimmen
+mit Gewicht 1/d ab; Sicherheit = Anteil des Gewinners. Der Raum wechselt erst nach **2 gleichen Ergebnissen** hintereinander
+(Option) oder sofort ab 90 % Sicherheit – deshalb gilt Bermudas 60-s-Hysterese hier nicht. Unter 50 % oder wenn Bermuda
+einen Bereich **ohne Proben** meldet, entscheidet Bermuda (kNN kennt nur kalibrierte Räume). Raum-Sicherheit **0.85**.
+Am Personensensor: `room_source`, `room_confidence`, `fingerprint` (nächste Proben).
+
 ## 7 · Frigate
 
 Frigate ist die stärkste Quelle für *wer* und *wie viele* – und die einzige für Menschen ohne Handy.
@@ -291,6 +301,13 @@ Pro HA-Bereich: belegt durch Bewegung (5 min Nachlauf), Präsenz, Kamera oder ei
 dort ist, wie viele die Kamera sieht, welche Sensoren. Jeder Sensor wird beim Anlegen **einmal** seinem HA-Bereich zugeordnet – so
 findet ihn `area_entities()` und eine Automation wie «alle Lichter aus, ausser wo jemand ist» kommt ohne Umweg über das
 Attribut `area_id` aus. Verschiebt oder entfernt man ihn danach, bleibt das so.
+
+### Licht aus, wo niemand ist (`homepresence.lights_off_unoccupied`, Button)
+
+Konservativ: Licht geht nur in Bereichen aus, die sicher leer sind – ein funktionierender Sensor meldet dort (`known`),
+niemand ist dort geortet, keine Bewegung in den letzten 5 min (`last_motion`). Bereiche ohne Sensor, mit Label
+`presence_keep_on`, ausgenommene und Aussenbereiche (ausser auf Wunsch) behalten ihr Licht; Lichter ohne Bereich
+werden nie geschaltet. Der Dienst rechnet vorher neu und gibt zurück, was aus ging und warum der Rest an blieb.
 
 ## 9 · Auto-Muster (Lernen)
 

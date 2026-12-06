@@ -134,8 +134,36 @@ The integration brings its own page and card – nothing extra to install. Admin
    onto the plan, or tap one and then the plan. Windows, doors and locks snap to the nearest wall and move along with it.
 5. **Save** (top bar) stores everything in `.storage/homepresence.map`; every save is a version (*Versions*: the last 30
    per floor, load one and save it to go back).
-**View** and **calibration** follow in the next steps (lights, people and devices live on the plan; room detection
-   from Bluetooth samples).
+
+**View.** Every device of an area appears in its room in an even grid (pinned ones at their pin); the icon shows its
+state (a light in its colour, an open window highlighted). Tap toggles lights, switches, fans and helpers; everything
+else – and a long press – opens its details. A lock, cover or alarm is never switched from the plan. Rooms turn yellow
+while a light is on and get a stronger outline while somebody is there. Persons are shown as their picture or initials
+in their room (tap: where, why, how sure, which devices), guests as *+N*, their phones and watches next to them. Who is
+away moves into the away zone with the name of the HA zone under it; leaving and arriving people wait at its edge.
+Chips switch layers on and off (lights, windows & doors, climate, media, persons, tracked devices, alarm, BT scanners,
+other sensors); the choice is kept per user in the browser. With [Alarmo](https://github.com/nielsfaber/alarmo) the
+sensors get a ring in the colours of the modes that use them (filled = watched now, thin = not now, dashed = bypassed,
+red and pulsing = open while armed) and the alarm panel sits in the corner (tap = details) – HomePresence only reads
+Alarmo through its own API and never arms or disarms anything.
+
+**Lights off where nobody is.** The button on the card (with a list to confirm first), the button entity and the
+service `homepresence.lights_off_unoccupied` turn off lights only in areas HomePresence *knows* to be empty: areas
+nobody can tell about, with motion in the last `grace_minutes` (5), with the label `presence_keep_on` or outdoors
+(unless `include_outdoor`) keep their lights. Options: `floor_id`, `exclude_areas`, `exclude_labels`, `dry_run`; the
+response lists what went off and why the rest stayed on.
+
+**Calibration (room by Bluetooth fingerprint).** *Calibrate* (admins): pick a phone or watch, put it at a spot, step
+away and tap that spot on the plan – for 30 s the integration records how strongly every Bluetooth scanner hears it
+(a sample). Record a few spots in every room; rooms without samples are outlined. From then on the room of that device is
+the one whose samples look most alike (the three nearest samples vote); it changes only after two equal results in a
+row (*Configure → General*) or at once when very sure. Rooms without samples and unsure results keep Bermuda's room.
+The person sensor shows `room_source` (fingerprint, bermuda, …), `room_confidence` and the nearest samples.
+
+Card options (YAML): `floor`, `title`, `filters` (default layers), `exclude` (entity ids and labels),
+`alarm_colors` (e.g. `{away: "#2196f3", night: "#9c27b0", always_on: "#4caf50"}`), `alarm_panel`, `area_colors`
+(`both`, `lights`, `presence`, `none`), `device_lines`, `lights_off` (false hides the button), `lights_off_options`
+(`grace_minutes`, `exclude_areas`, `exclude_labels`, `include_outdoor`).
 
 ### Works well with Advanced Presence Detection
 [Advanced Presence Detection](https://github.com/Vicingtosh/Advanced-Presence-Detection) keeps *one room* occupied
@@ -178,6 +206,14 @@ Hintergrund: alten Plan hochladen (PNG, JPEG, WebP, SVG; nur für angemeldete Be
 werden automatisch zugeordnet – das Muster-SVG im Editor enthält die Anleitung für einen KI-Assistenten (Muster + alter
 Plan + Liste der Bereichsnamen übergeben). Werkzeug *Devices*: Geräte auf den Plan ziehen; Fenster, Türen und Schlösser
 rasten an der Wand ein. *Save* oben; jedes Speichern ist eine Version (*Versions*, die letzten 30 pro Stockwerk).
+Ansicht: Geräte erscheinen in ihrem Raum (Antippen schaltet Licht/Schalter/Ventilator, sonst und bei langem Druck
+Details; Schlösser, Storen und Alarm nie), Räume werden gelb bei Licht und deutlicher umrandet, wenn jemand da ist;
+Personen mit Bild oder Initialen im Raum, Abwesende wandern in die Away-Zone (mit HA-Zone), Filter-Chips pro Benutzer.
+Alarmo wird nur gelesen: Ringe in den Farben der Modi, Panel in der Ecke. *Lights off* bzw. der Dienst
+`homepresence.lights_off_unoccupied` schaltet Licht nur in Bereichen aus, die sicher leer sind (nicht bei unbekannter
+Anwesenheit, Bewegung in den letzten 5 min, Label `presence_keep_on`, aussen). *Calibrate*: Gerät hinlegen, Stelle im
+Plan antippen, 30 s Aufnahme; mit ein paar Proben pro Raum bestimmt der Bluetooth-Fingerprint den Raum (Räume ohne
+Proben und unsichere Ergebnisse: weiter Bermuda).
 
 Installation wie oben (Marketplace → «Add from a GitHub link», oder HACS → Benutzerdefinierte Repositories).
 Passt gut zu [Advanced Presence Detection](https://github.com/Vicingtosh/Advanced-Presence-Detection): deren
