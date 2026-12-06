@@ -152,6 +152,19 @@ const TEXT = {
     m_custom_bypass: "Custom",
     m_always_on: "Always on",
     alarm_disarmed: "disarmed",
+    calibrate: "Calibrate",
+    device: "Device",
+    seconds: "Seconds",
+    done: "Done",
+    no_devices: "No tracked devices – HomePresence finds them from the persons' trackers.",
+    hint_calib:
+      "Put the device at a spot and step away, then tap that spot on the plan. Record a few spots per room – rooms without samples keep Bermuda's room.",
+    recording: "Recording … {left} s left · {n} scanners hear it",
+    sample_saved: "Sample saved in {area} ({n} scanners).",
+    samples_count: "{n} samples on this floor",
+    no_samples: "no samples yet",
+    scanners: "scanners",
+    delete_sample: "Delete sample",
   },
   de: {
     loading: "Grundriss wird geladen …",
@@ -285,6 +298,19 @@ const TEXT = {
     m_custom_bypass: "Eigene",
     m_always_on: "Immer aktiv",
     alarm_disarmed: "unscharf",
+    calibrate: "Kalibrieren",
+    device: "Gerät",
+    seconds: "Sekunden",
+    done: "Fertig",
+    no_devices: "Keine Geräte – HomePresence findet sie über die Tracker der Personen.",
+    hint_calib:
+      "Gerät an eine Stelle legen, weggehen, dann diese Stelle im Plan antippen. Pro Raum ein paar Stellen aufnehmen – Räume ohne Proben behalten den Raum von Bermuda.",
+    recording: "Aufnahme … noch {left} s · {n} Scanner hören es",
+    sample_saved: "Probe in {area} gespeichert ({n} Scanner).",
+    samples_count: "{n} Proben auf diesem Stockwerk",
+    no_samples: "noch keine Proben",
+    scanners: "Scanner",
+    delete_sample: "Probe löschen",
   },
 };
 
@@ -956,6 +982,7 @@ class HomePresenceFloorCard extends LitElement {
     _personSel: { state: true },
     _lightsOff: { state: true },
     _wrapW: { state: true },
+    _calib: { state: true },
   };
 
   constructor() {
@@ -994,6 +1021,7 @@ class HomePresenceFloorCard extends LitElement {
     this._wrapW = 0;
     this._liveSub = null;
     this._press = null;
+    this._calib = null;
   }
 
   static getStubConfig(hass) {
@@ -1185,23 +1213,156 @@ class HomePresenceFloorCard extends LitElement {
               <ha-icon icon="mdi:lightbulb-group-off-outline"></ha-icon> ${this._t("lights_off")}
             </button>`
           : nothing}
+        ${this._isAdmin && floor && !this._calib
+          ? html`<button class="small calib-btn" @click=${this._startCalib}>${this._t("calibrate")}</button>`
+          : nothing}
         ${this._isAdmin ? html`<button class="small" @click=${this._startEdit}>${this._t("edit")}</button>` : nothing}
       </div>
-      <div class="chips" role="group">
-        ${FILTERS.map(
-          (f) => html`<button class="chip ${filters.includes(f) ? "on" : ""}" aria-pressed=${filters.includes(f)}
-            data-filter=${f} @click=${() => this._toggleFilter(f)}>${this._t(`v_${f === "light" ? "lights" : f}`)}</button>`,
-        )}
-      </div>
+      ${this._calib ? this._renderCalibBar(floor) : nothing}
+      ${this._calib
+        ? nothing
+        : html`<div class="chips" role="group">
+            ${FILTERS.map(
+              (f) => html`<button class="chip ${filters.includes(f) ? "on" : ""}" aria-pressed=${filters.includes(f)}
+                data-filter=${f} @click=${() => this._toggleFilter(f)}>${this._t(`v_${f === "light" ? "lights" : f}`)}</button>`,
+            )}
+          </div>`}
       ${this._lightsOff && this._lightsOff.plan ? this._renderLightsOff() : nothing}
       ${this._live && this._live.loaded === false && (filters.includes("persons") || filters.includes("devices"))
         ? html`<div class="hint">${this._t("not_loaded")}</div>`
         : nothing}
       ${floor ? this._renderPlan(floor, false) : html`<div class="msg">${this._t("no_plan")}</div>`}
       ${floor ? this._renderAwayList(floor) : nothing}
-      ${filters.includes("alarm") ? this._renderLegend() : nothing}
+      ${filters.includes("alarm") && !this._calib ? this._renderLegend() : nothing}
       ${this._personSel ? this._renderPerson() : nothing}
     `;
+  }
+
+  // -------------------------------------------------------------------------------------------- calibration
+  async _startCalib() {
+    this._personSel = null;
+    this._lightsOff = null;
+    const devices = (this._live && this._live.devices) || [];
+    this._calib = { device: devices[0] ? devices[0].id : "", duration: 30, samples: [], coverage: {}, rec: null, sel: null };
+    await this._loadSamples();
+  }
+
+  async _loadSamples() {
+    try {
+      const res = await this.hass.callWS({ type: `${WS}/list_samples`, floor_id: this._floorId });
+      this._calib = { ...this._calib, samples: res.samples, coverage: res.coverage };
+    } catch (err) {
+      this._toast((err && err.message) || String(err));
+    }
+  }
+
+  _stopCalib() {
+    if (this._calib && this._calib.unsub) this._calib.unsub.then((u) => u && u()).catch(() => {});
+    this._calib = null;
+  }
+
+  _calibTap(ev) {
+    const c = this._calib;
+    if (!c || c.rec || !c.device) return;
+    if (ev.target.closest && ev.target.closest("[data-sample]")) return;
+    const p = this._point(ev);
+    const x = r2(p.x);
+    const y = r2(p.y);
+    const rec = { x, y, elapsed: 0, duration: c.duration };
+    const unsub = this.hass.connection
+      .subscribeMessage((e) => this._calibEvent(e), {
+        type: `${WS}/record_sample`,
+        device: c.device,
+        floor_id: this._floorId,
+        x,
+        y,
+        duration_s: c.duration,
+      })
+      .catch((err) => {
+        this._calib = { ...this._calib, rec: null, unsub: null };
+        this._toast((err && err.message) || String(err));
+        return null;
+      });
+    this._calib = { ...c, rec, unsub, sel: null };
+  }
+
+  _calibEvent(e) {
+    const c = this._calib;
+    if (!c) return;
+    if (e.type === "progress") {
+      this._calib = { ...c, rec: { ...c.rec, elapsed: e.elapsed, scanners: e.scanners } };
+      return;
+    }
+    if (c.unsub) c.unsub.then((u) => u && u()).catch(() => {});
+    if (e.type === "done") {
+      const coverage = { ...c.coverage, [e.sample.area_id]: (c.coverage[e.sample.area_id] || 0) + 1 };
+      this._calib = { ...c, rec: null, unsub: null, samples: [...c.samples, e.sample], coverage };
+      this._toast(this._t("sample_saved", { area: this._areaName(e.sample.area_id), n: Object.keys(e.sample.rssi).length }));
+    } else {
+      this._calib = { ...c, rec: null, unsub: null };
+      this._toast(e.message || "error");
+    }
+  }
+
+  async _deleteSample(id) {
+    try {
+      await this.hass.callWS({ type: `${WS}/delete_sample`, sample_id: id });
+      this._calib = { ...this._calib, sel: null };
+      await this._loadSamples();
+    } catch (err) {
+      this._toast((err && err.message) || String(err));
+    }
+  }
+
+  _renderCalibBar(floor) {
+    const c = this._calib;
+    const devices = (this._live && this._live.devices) || [];
+    const missing = floor ? floor.areas.filter((a) => !a.outdoor && !c.coverage[a.area_id]).map((a) => this._areaName(a.area_id)) : [];
+    const sel = c.sel && c.samples.find((s) => s.id === c.sel);
+    return html`<div class="calib">
+      <div class="toolbar">
+        <label>${this._t("device")}
+          <select class="calib-device" @change=${(e) => (this._calib = { ...this._calib, device: e.target.value })} ?disabled=${!!c.rec}>
+            ${devices.map((d) => html`<option value=${d.id} ?selected=${d.id === c.device}>${d.name}</option>`)}
+          </select>
+        </label>
+        <label class="num">${this._t("seconds")}
+          <input type="number" min="5" max="300" .value=${String(c.duration)} ?disabled=${!!c.rec}
+            @change=${(e) => (this._calib = { ...this._calib, duration: Math.min(300, Math.max(5, Number(e.target.value) || 30)) })} />
+        </label>
+        <span class="spacer"></span>
+        <button class="small" @click=${this._stopCalib}>${this._t("done")}</button>
+      </div>
+      ${!devices.length ? html`<div class="msg">${this._t("no_devices")}</div>` : nothing}
+      ${c.rec
+        ? html`<div class="msg ok rec">${this._t("recording", { left: Math.max(0, Math.round(c.rec.duration - c.rec.elapsed)), n: c.rec.scanners || 0 })}</div>`
+        : html`<div class="hint">${this._t("hint_calib")}</div>`}
+      <div class="hint">${this._t("samples_count", { n: c.samples.length })}${missing.length ? html` · ${this._t("no_samples")}: ${missing.join(", ")}` : nothing}</div>
+      ${sel
+        ? html`<div class="toolbar">
+            <span>${this._areaName(sel.area_id)} · ${sel.ts.slice(0, 16).replace("T", " ")} · ${Object.keys(sel.rssi).length} ${this._t("scanners")}</span>
+            <button class="small danger" @click=${() => this._deleteSample(sel.id)}>${this._t("delete_sample")}</button>
+          </div>`
+        : nothing}
+    </div>`;
+  }
+
+  _renderSamples(label) {
+    const c = this._calib;
+    const r = Math.max(0.12, label * 0.35);
+    const out = c.samples.map(
+      (s) => svg`<circle class="sample ${s.device === c.device ? "mine" : ""} ${c.sel === s.id ? "sel" : ""}" cx=${s.x} cy=${s.y} r=${r}
+        data-sample=${s.id} @click=${(e) => {
+          e.stopPropagation();
+          this._calib = { ...this._calib, sel: s.id };
+        }} />`,
+    );
+    if (c.rec) {
+      const frac = c.rec.duration ? Math.min(1, c.rec.elapsed / c.rec.duration) : 0;
+      out.push(svg`<circle class="rec-spot" cx=${c.rec.x} cy=${c.rec.y} r=${r * 2.2} />
+        <circle class="rec-ring" cx=${c.rec.x} cy=${c.rec.y} r=${r * 2.2} pathLength="100" stroke-dasharray="${frac * 100} 100" />`);
+    }
+    return out;
   }
 
   /** Everything the view puts on the plan, in plan metres: entity icons, persons, devices, lines. */
@@ -1572,10 +1733,12 @@ class HomePresenceFloorCard extends LitElement {
     const bg = floor.background;
     const sel = this._sel;
     const label = Math.max(0.3, Math.min(0.5, Math.max(w, h) / 40));
-    const m = editing || !this.hass ? null : this._viewModel(floor, vb, label);
+    const calib = !editing && this._calib;
+    const m = editing || calib || !this.hass ? null : this._viewModel(floor, vb, label);
     return html`
       <div
-        class="plan-wrap ${editing ? "editing" : "view"}"
+        class="plan-wrap ${editing ? "editing" : "view"} ${calib ? "calibrating" : ""}"
+        @click=${calib ? this._calibTap : null}
         style="aspect-ratio: ${vb.w} / ${vb.h}; width: min(100%, calc(75vh * ${vb.w / vb.h}));"
         tabindex=${editing ? 0 : -1}
         @pointerdown=${editing ? this._down : null}
@@ -1610,7 +1773,9 @@ class HomePresenceFloorCard extends LitElement {
           ),
         )}
         ${floor.areas.map(
-          (a, gi) => svg`<g class="room ${a.outdoor ? "outdoor" : ""} ${m ? m.room(a.area_id) : ""}">
+          (a, gi) => svg`<g class="room ${a.outdoor ? "outdoor" : ""} ${m ? m.room(a.area_id) : ""} ${
+            calib && !a.outdoor && !calib.coverage[a.area_id] ? "uncovered" : ""
+          }">
             <g class="room-fill">
               ${a.rects.map(
                 (r, ri) => svg`<rect x=${r.x} y=${r.y} width=${r.w} height=${r.h}
@@ -1639,10 +1804,11 @@ class HomePresenceFloorCard extends LitElement {
           return svg`<text class="label zone-label" x=${r.x + r.w / 2} y=${y} font-size=${label}>${this._t("away")}</text>`;
         })}
         ${!m || this._activeFilters.includes("opening") ? this._renderOpenings(floor) : nothing}
+        ${calib ? this._renderSamples(label) : nothing}
         ${m ? m.lines.map((l) => svg`<line class="device-line" x1=${l.a.x} y1=${l.a.y} x2=${l.b.x} y2=${l.b.y} />`) : nothing}
         ${editing ? this._renderEditOverlay(floor, label) : nothing}
       </svg>
-      ${m ? this._renderLayer(m, vb) : this._renderPins(floor, vb, editing)}
+      ${m ? this._renderLayer(m, vb) : calib ? nothing : this._renderPins(floor, vb, editing)}
       </div>
     `;
   }
@@ -3020,6 +3186,41 @@ class HomePresenceFloorCard extends LitElement {
     .alarm-tile.state-triggered {
       background: var(--error-color, #db4437);
       color: #fff;
+    }
+    .calibrating {
+      cursor: crosshair;
+    }
+    .room.uncovered .room-edge {
+      stroke: var(--warning-color, #ff9800);
+      stroke-dasharray: 0.2 0.12;
+    }
+    .sample {
+      fill: var(--secondary-text-color, #888);
+      fill-opacity: 0.6;
+      stroke: var(--card-background-color, #fff);
+      stroke-width: 0.04;
+      cursor: pointer;
+    }
+    .sample.mine {
+      fill: var(--primary-color, #03a9f4);
+      fill-opacity: 0.9;
+    }
+    .sample.sel {
+      stroke: var(--error-color, #db4437);
+      stroke-width: 0.08;
+    }
+    .rec-spot {
+      fill: var(--success-color, #4caf50);
+      fill-opacity: 0.15;
+    }
+    .rec-ring {
+      fill: none;
+      stroke: var(--success-color, #4caf50);
+      stroke-width: 0.08;
+      transform-box: fill-box;
+      transform-origin: center;
+      transform: rotate(-90deg);
+      transition: stroke-dasharray 0.9s linear;
     }
     .away-row {
       display: flex;
