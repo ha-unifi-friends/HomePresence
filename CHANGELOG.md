@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0-beta.10
+- Arrival grace: a household member coming home stays arriving until an entrance door opened and closed (or after Arrival grace (minutes), default 5, 0 = off) – Bluetooth through the wall no longer puts them into a room early. A state restored after a restart never starts it.
+- During the arrival grace the tracker's room is only shown as candidate_area (not area_id or last_area); new attribute arrival_grace_until.
+- Strangers = people seen outside minus known people who may be out there (arriving, in the arrival grace, leaving, located outside, face recognised outside, just came in); the reason names who was matched.
+- A new Bluetooth room replaces the previous one only after 60 s – no more room jumps every minute.
+- Entrance doors: a door that is open but not closed again no longer ends an arrival.
+
 ## 0.3.0-beta.9
 - UniFi Protect: 'person detected' of each camera counts as a person in the camera's area (recognised by its translation key, not the entity id), held for 60 s after Protect ends its event or reconnects.
 - UniFi Protect: the doorbell ring sensor is no longer taken for presence.
