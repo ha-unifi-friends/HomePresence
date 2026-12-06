@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0-beta.4
+- Rooms side by side: drawing, moving and resizing snap a room's edge to the neighbour's edge one inner wall away, to edges in line and to the outer wall; without a neighbour close by the grid applies.
+- Rooms of different areas can no longer overlap or come closer than one inner wall – an edge stops at the neighbour. Rectangles of the same area (L shape) may still overlap.
+- Inner walls (m) per floor, default 0.15; Even gaps sets the gaps between neighbouring rooms (e.g. of an imported plan) to exactly that.
+
 ## 0.4.0-beta.3
 - Floor plan editor: Save, Cancel and Versions in the top bar.
 - Every save is a version (the last 30 per floor, a deleted plan too); Versions lists them, Load puts one into the editor and Save makes it current again.

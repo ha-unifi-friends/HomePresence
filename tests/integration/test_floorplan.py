@@ -56,6 +56,8 @@ def test_valid_floor_defaults_rounding_and_merge():
     )
     assert f["background"] == {"url": None, "x": 0.0, "y": 0.0, "scale": 1.0, "opacity": 0.4}
     assert f["outline"] == [] and f["virtual_zones"] == [] and f["pins"] == {}
+    assert f["room_gap"] == 0.15  # inner walls: default, plans from before keep working
+    assert valid_floor({"room_gap": "0.123"})["room_gap"] == 0.12
     assert len(f["areas"]) == 1 and len(f["areas"][0]["rects"]) == 2  # one area, two rects (L shape)
     assert f["areas"][0]["rects"][0]["x"] == 1.23
 
@@ -136,6 +138,7 @@ async def test_ws_save_rejects_bad_input(hass: HomeAssistant, hass_ws_client) ->
         (floor_id, {"virtual_zones": [{"type": "street", "rects": []}]}),
         (floor_id, {"pins": {"not an entity": {"x": 0, "y": 0}}}),
         (floor_id, {"pins": {"lock.door_1": {"x": 0, "y": 0, "wall": "roof:1"}}}),
+        (floor_id, {"room_gap": 2}),
     ]
     for i, (fid, floor) in enumerate(bad, start=1):
         await ws.send_json({"id": i, "type": "homepresence/map/save_floor", "floor_id": fid, "floor": floor})

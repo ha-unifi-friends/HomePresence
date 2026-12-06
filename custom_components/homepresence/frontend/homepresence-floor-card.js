@@ -14,6 +14,7 @@ const EXAMPLE_URL = "/homepresence_files/homepresence-floorplan-example.svg";
 const WS = "homepresence/map";
 const CARD = "homepresence-floor-card";
 const MIN_EXTENT = { w: 20, h: 12 };
+const DEFAULT_GAP = 0.15; // inner wall between two rooms, metres
 
 // ------------------------------------------------------------------------------------------------ texts
 // English only for now: the other texts (de) are kept for when the whole integration becomes multilingual.
@@ -41,6 +42,10 @@ const TEXT = {
     floor: "Floor",
     no_floor: "Without floor",
     grid: "Grid",
+    room_gap: "Inner walls",
+    even_gaps: "Even gaps",
+    evened: "{n} gaps set to {gap} m.",
+    no_overlap: "Rooms of different areas cannot overlap.",
     tool: "Tool",
     t_select: "Select",
     t_outline: "Outer wall",
@@ -128,6 +133,10 @@ const TEXT = {
     floor: "Stockwerk",
     no_floor: "Ohne Stockwerk",
     grid: "Raster",
+    room_gap: "Innenwände",
+    even_gaps: "Abstände angleichen",
+    evened: "{n} Abstände auf {gap} m gesetzt.",
+    no_overlap: "Räume verschiedener Bereiche können sich nicht überlappen.",
     tool: "Werkzeug",
     t_select: "Auswahl",
     t_outline: "Aussenwand",
@@ -204,7 +213,91 @@ const emptyFloor = () => ({
   areas: [],
   virtual_zones: [],
   pins: {},
+  room_gap: DEFAULT_GAP,
 });
+
+// ------------------------------------------------------------------------------------------------ rooms side by side
+// Rooms of different areas never overlap; their edges snap to the neighbour's edge one wall (room_gap) away, to
+// edges in line with them and to the outer wall. Several rectangles of one area (L shape) may overlap.
+const SNAP_M = 0.35;
+
+/** Overlap, or closer than `gap` (a wall must fit between two rooms). */
+const overlap = (a, b, gap = 0) => {
+  const m = Math.max(0, gap - 0.005) - 1e-6;
+  return Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > -m && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > -m;
+};
+
+/** The first rectangle of another area that this one overlaps (or comes closer to than `gap`), if any. */
+function overlapsOther(floor, areaId, r, gap = 0) {
+  for (const a of floor.areas) {
+    if (a.area_id === areaId) continue;
+    for (const q of a.rects) if (overlap(r, q, gap)) return q;
+  }
+  return null;
+}
+
+/** Where an edge on `axis` ("x": a vertical edge) spanning lo..hi may snap. `side`: "start" (left/top) or "end". */
+function edgeTargets(floor, areaId, axis, side, lo, hi, gap) {
+  const out = [];
+  for (const a of floor.areas) {
+    if (a.area_id === areaId) continue;
+    for (const q of a.rects) {
+      const [s, e, plo, phi] = axis === "x" ? [q.x, q.x + q.w, q.y, q.y + q.h] : [q.y, q.y + q.h, q.x, q.x + q.w];
+      out.push(side === "start" ? s : e); // in line
+      if (Math.min(hi, phi) - Math.max(lo, plo) > -SNAP_M) out.push(side === "start" ? e + gap : s - gap); // facing
+    }
+  }
+  const pts = floor.outline;
+  for (let i = 0; i < pts.length; i++) {
+    const [a, b] = [pts[i], pts[(i + 1) % pts.length]];
+    if (axis === "x" && Math.abs(a[0] - b[0]) < 1e-6) out.push(a[0]);
+    if (axis === "y" && Math.abs(a[1] - b[1]) < 1e-6) out.push(a[1]);
+  }
+  return out;
+}
+
+/** The nearest target within SNAP_M, else null. */
+function nearest(v, targets) {
+  let best = null;
+  let dist = SNAP_M;
+  for (const t of targets) {
+    const d = Math.abs(t - v);
+    if (d < dist) [best, dist] = [t, d];
+  }
+  return best;
+}
+
+/** Facing edges of rooms of different areas that are almost together (or overlap) get exactly one wall between them. */
+function evenGaps(floor, gap) {
+  const rects = floor.areas.flatMap((a) => a.rects.map((r) => ({ id: a.area_id, r })));
+  const near = Math.max(0.6, gap * 3);
+  let n = 0;
+  for (const A of rects)
+    for (const B of rects) {
+      if (A.id === B.id) continue;
+      const a = A.r;
+      const b = B.r;
+      // b to the right of a
+      const dx = b.x - (a.x + a.w);
+      if (Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.2 && dx > -near && dx < near && b.x > a.x && Math.abs(dx - gap) > 0.005) {
+        const half = (gap - dx) / 2;
+        a.w = r2(a.w - half);
+        b.x = r2(b.x + half);
+        b.w = r2(b.w - half);
+        n++;
+      }
+      // b below a
+      const dy = b.y - (a.y + a.h);
+      if (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.2 && dy > -near && dy < near && b.y > a.y && Math.abs(dy - gap) > 0.005) {
+        const half = (gap - dy) / 2;
+        a.h = r2(a.h - half);
+        b.y = r2(b.y + half);
+        b.h = r2(b.h - half);
+        n++;
+      }
+    }
+  return n;
+}
 
 function rectsOf(floor) {
   const out = [];
@@ -926,6 +1019,10 @@ class HomePresenceFloorCard extends LitElement {
             ${[0.25, 0.5].map((g) => html`<option value=${g} ?selected=${g === this._grid}>${g} m</option>`)}
           </select>
         </label>
+        <label>${this._t("room_gap")}
+          <input class="gap" type="number" min="0" max="1" step="0.01" .value=${String(this._gap())}
+            @change=${(e) => this._setGap(e.target.value)} /> m
+        </label>
         ${this._revs[this._floorId] ? html`<span class="rev">${this._t("version")} ${this._revs[this._floorId]}</span>` : nothing}
         ${this._dirty ? html`<span class="dirty">● ${this._t("unsaved")}</span>` : nothing}
         <span class="spacer"></span>
@@ -944,6 +1041,7 @@ class HomePresenceFloorCard extends LitElement {
       </div>
       ${this._tool === "rect"
         ? html`<div class="toolbar">
+            <button class="small" @click=${this._evenGaps}>${this._t("even_gaps")}</button>
             <label>${this._t("area")}
               <select @change=${this._pickArea}>
                 ${here.map(opt)}
@@ -1239,6 +1337,39 @@ class HomePresenceFloorCard extends LitElement {
     this._preview = null;
   }
 
+  _gap() {
+    const g = this._draft && this._draft.room_gap;
+    return Number.isFinite(g) ? g : DEFAULT_GAP;
+  }
+
+  _setGap(value) {
+    const v = Number(value);
+    if (!Number.isFinite(v) || v < 0 || v > 1) return;
+    this._draft.room_gap = r2(v);
+    this._changed();
+  }
+
+  _evenGaps() {
+    const gap = this._gap();
+    const n = evenGaps(this._draft, gap);
+    this._changed();
+    this._msg = { text: this._t("evened", { n, gap }) };
+  }
+
+  /** The area a rectangle belongs to (null for the away zone – it may lie anywhere). */
+  _ownerOf(sel) {
+    return sel && sel.group === "area" && this._draft.areas[sel.gi] ? this._draft.areas[sel.gi].area_id : null;
+  }
+
+  /** An edge value: the nearest neighbour edge if one is close, else the grid. */
+  _snapEdge(v, axis, side, lo, hi, areaId) {
+    if (areaId) {
+      const t = nearest(v, edgeTargets(this._draft, areaId, axis, side, lo, hi, this._gap()));
+      if (t !== null) return r2(t);
+    }
+    return this._snap(v);
+  }
+
   _pickArea(e) {
     this._areaId = e.target.value;
     this._sel = null; // a new area starts with a new rectangle, also at a corner of the previous one
@@ -1503,7 +1634,15 @@ class HomePresenceFloorCard extends LitElement {
     const r = this._selRect();
     const v = Number(value);
     if (!r || !Number.isFinite(v)) return;
+    const prev = { ...r };
     r[key] = key === "w" || key === "h" ? Math.max(this._grid, r2(v)) : r2(v);
+    const id = this._ownerOf(this._sel);
+    if (id && overlapsOther(this._draft, id, r, this._gap()) && !overlapsOther(this._draft, id, prev, this._gap())) {
+      Object.assign(r, prev);
+      this._msg = { text: this._t("no_overlap"), error: true };
+      this._draft = { ...this._draft };
+      return;
+    }
     this._changed();
   }
 
@@ -1629,7 +1768,16 @@ class HomePresenceFloorCard extends LitElement {
         return;
       }
       if (this._tool === "rect" && !this._areaId) return;
-      this._drag = { mode: "new", p0: { x: this._snap(p.x), y: this._snap(p.y) } };
+      const areaId = this._tool === "rect" ? this._areaId : null;
+      if (areaId && overlapsOther(this._draft, areaId, { x: p.x - 0.001, y: p.y - 0.001, w: 0.002, h: 0.002 })) {
+        this._msg = { text: this._t("no_overlap"), error: true };
+        return;
+      }
+      const p0 = {
+        x: this._snapEdge(p.x, "x", "start", p.y, p.y, areaId),
+        y: this._snapEdge(p.y, "y", "start", p.x, p.x, areaId),
+      };
+      this._drag = { mode: "new", p0, areaId };
       this._preview = { ...this._drag.p0, w: 0, h: 0 };
       capture();
       ev.preventDefault();
@@ -1643,14 +1791,20 @@ class HomePresenceFloorCard extends LitElement {
     const s = (v) => this._snap(v);
     const g = this._grid;
     if (drag.mode === "new") {
-      const x = s(p.x);
-      const y = s(p.y);
-      this._preview = {
+      const id = drag.areaId;
+      const right = p.x >= drag.p0.x;
+      const down = p.y >= drag.p0.y;
+      const [ylo, yhi] = [Math.min(drag.p0.y, p.y), Math.max(drag.p0.y, p.y)];
+      const [xlo, xhi] = [Math.min(drag.p0.x, p.x), Math.max(drag.p0.x, p.x)];
+      const x = this._snapEdge(p.x, "x", right ? "end" : "start", ylo, yhi, id);
+      const y = this._snapEdge(p.y, "y", down ? "end" : "start", xlo, xhi, id);
+      const next = {
         x: Math.min(drag.p0.x, x),
         y: Math.min(drag.p0.y, y),
         w: r2(Math.abs(x - drag.p0.x)),
         h: r2(Math.abs(y - drag.p0.y)),
       };
+      if (!id || !overlapsOther(this._draft, id, next, this._gap())) this._preview = next; // else it stays at the neighbour
       return;
     }
     if (drag.mode === "measure") {
@@ -1670,20 +1824,46 @@ class HomePresenceFloorCard extends LitElement {
     const r = this._selRect();
     if (!r) return;
     const o = drag.orig;
+    const id = this._ownerOf(this._sel);
+    const prev = { ...r };
     if (drag.mode === "move") {
-      r.x = s(o.x + p.x - drag.p0.x);
-      r.y = s(o.y + p.y - drag.p0.y);
+      // the rectangle moves on the grid unless one of its edges is close to a neighbour's
+      let x = s(o.x + p.x - drag.p0.x);
+      let y = s(o.y + p.y - drag.p0.y);
+      if (id) {
+        const rx = o.x + p.x - drag.p0.x;
+        const ry = o.y + p.y - drag.p0.y;
+        const tx = [
+          [nearest(rx, edgeTargets(this._draft, id, "x", "start", ry, ry + o.h, this._gap())), 0],
+          [nearest(rx + o.w, edgeTargets(this._draft, id, "x", "end", ry, ry + o.h, this._gap())), o.w],
+        ].filter(([t]) => t !== null);
+        const ty = [
+          [nearest(ry, edgeTargets(this._draft, id, "y", "start", rx, rx + o.w, this._gap())), 0],
+          [nearest(ry + o.h, edgeTargets(this._draft, id, "y", "end", rx, rx + o.w, this._gap())), o.h],
+        ].filter(([t]) => t !== null);
+        const best = (list, raw) =>
+          list.reduce((b, [t, off]) => (b === null || Math.abs(t - off - raw) < Math.abs(b - raw) ? t - off : b), null);
+        const bx = best(tx, rx);
+        const by = best(ty, ry);
+        if (bx !== null) x = r2(bx);
+        if (by !== null) y = r2(by);
+      }
+      r.x = x;
+      r.y = y;
     } else if (drag.mode === "resize") {
       let x1 = o.x;
       let y1 = o.y;
       let x2 = o.x + o.w;
       let y2 = o.y + o.h;
-      if (drag.corner.includes("w")) x1 = Math.min(s(p.x), x2 - g);
-      else x2 = Math.max(s(p.x), x1 + g);
-      if (drag.corner.includes("n")) y1 = Math.min(s(p.y), y2 - g);
-      else y2 = Math.max(s(p.y), y1 + g);
+      if (drag.corner.includes("w")) x1 = Math.min(this._snapEdge(p.x, "x", "start", y1, y2, id), x2 - g);
+      else x2 = Math.max(this._snapEdge(p.x, "x", "end", y1, y2, id), x1 + g);
+      if (drag.corner.includes("n")) y1 = Math.min(this._snapEdge(p.y, "y", "start", x1, x2, id), y2 - g);
+      else y2 = Math.max(this._snapEdge(p.y, "y", "end", x1, x2, id), y1 + g);
       Object.assign(r, { x: r2(x1), y: r2(y1), w: r2(x2 - x1), h: r2(y2 - y1) });
     }
+    // stops at the neighbour (a plan that overlapped already, e.g. an older one, can still be pulled apart)
+    const gap = this._gap();
+    if (id && overlapsOther(this._draft, id, r, gap) && !overlapsOther(this._draft, id, prev, gap)) Object.assign(r, prev);
     this._changed();
   }
 
@@ -2231,6 +2411,9 @@ class HomePresenceFloorCard extends LitElement {
       text-align: left;
       padding: 3px 10px 3px 0;
       font-size: 0.9em;
+    }
+    input.gap {
+      width: 4.5em;
     }
     input.len {
       width: 6em;

@@ -121,7 +121,8 @@ The integration brings its own page and card – nothing extra to install. Admin
 
 1. **Draw** (admins: *Edit*): choose the floor and a grid of 0.25 or 0.5 m, tap the corners of the outer wall, drag
    rectangles for your areas – several rectangles of one area become one room (L shape); the new one stays selected so
-   it can be adjusted right away. Mark garden or terrace as *outdoor* and drag the *away zone* outside the house.
+   it can be adjusted right away. Rooms dock to their neighbours with one inner wall between them (*Inner walls*,
+   default 0.15 m) and never overlap; *Even gaps* evens out the gaps of an imported plan. Mark garden or terrace as *outdoor* and drag the *away zone* outside the house.
    *Scale*: draw a line along something you know (a wall of a room) and enter its real length – the whole plan is
    resized.
 2. **Background:** upload an image of your old plan (PNG, JPEG, WebP or SVG; stored in `.storage/homepresence_plans`
@@ -169,7 +170,8 @@ wie *Gäste im Haus* und *Fremde in der Nähe*. Lokal, erklärbar, ohne Cloud.
 **Grundriss (Vorschau, vorerst nur Englisch):** Admins finden **Floor plan** in der Seitenleiste (abschaltbar unter *Konfigurieren →
 Allgemein*); für ein Dashboard gibt es die Karte `custom:homepresence-floor-card` – beides liefert die Integration selbst
 aus. *Edit*: Stockwerk und Raster wählen, Aussenwand antippen, Rechtecke für die Bereiche aufziehen (mehrere eines
-Bereichs werden ein Raum, L-Form; das neue bleibt zum Anpassen gewählt), Garten/Terrasse = *Outdoor*, Away-Zone ausserhalb
+Bereichs werden ein Raum, L-Form; das neue bleibt zum Anpassen gewählt; Räume docken mit einer Innenwand Abstand an
+den Nachbarn an und überlappen nie, *Even gaps* gleicht die Abstände an), Garten/Terrasse = *Outdoor*, Away-Zone ausserhalb
 des Hauses. *Scale*: Linie über eine bekannte Strecke ziehen, echte Länge eingeben – der ganze Plan wird umgerechnet.
 Hintergrund: alten Plan hochladen (PNG, JPEG, WebP, SVG; nur für angemeldete Benutzer sichtbar) und nachzeichnen.
 *Import SVG floor plan*: ein SVG im HomePresence-Format bringt Aussenwand, Räume und Massstab mit, gleichnamige Bereiche

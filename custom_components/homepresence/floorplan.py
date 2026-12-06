@@ -9,7 +9,8 @@ Later phases add BLE samples and estimated scanner positions to the same store.
                            "background": {"url": "/local/…" | null, "x": 0, "y": 0, "scale": 1.0, "opacity": 0.4},
                            "areas": [{"area_id": "…", "outdoor": false, "rects": [{"x", "y", "w", "h"}]}],
                            "virtual_zones": [{"type": "away", "rects": [{"x", "y", "w", "h"}]}],
-                           "pins": {"<entity_id>": {"x", "y"[, "wall", "offset", "angle"]}}}},
+                           "pins": {"<entity_id>": {"x", "y"[, "wall", "offset", "angle"]}},
+                           "room_gap": 0.15}},
  "scanners": {}, "samples": []}
 ```
 
@@ -47,6 +48,7 @@ DATA_VERSION = 1
 NO_FLOOR = "_none"  # areas without an HA floor
 MAX_M = 500.0  # nothing in a house plan is farther than this from the origin
 VIRTUAL_ZONES = ("away",)
+DEFAULT_ROOM_GAP = 0.15
 
 _metres = vol.All(vol.Coerce(float), vol.Range(min=-MAX_M, max=MAX_M), lambda v: round(v, 2))
 _size = vol.All(vol.Coerce(float), vol.Range(min=0.05, max=MAX_M), lambda v: round(v, 2))
@@ -100,6 +102,10 @@ FLOOR = vol.Schema(
         vol.Optional("areas", default=list): vol.All([AREA], vol.Length(max=200)),
         vol.Optional("virtual_zones", default=list): vol.All([ZONE], vol.Length(max=10)),
         vol.Optional("pins", default=dict): vol.Schema({cv.entity_id: PIN}),
+        # inner wall between two rooms: the editor keeps neighbouring rooms this far apart
+        vol.Optional("room_gap", default=DEFAULT_ROOM_GAP): vol.All(
+            vol.Coerce(float), vol.Range(min=0, max=1), lambda v: round(v, 2)
+        ),
     }
 )
 
