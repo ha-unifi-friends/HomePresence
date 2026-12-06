@@ -115,8 +115,9 @@ stopped reporting. Services: `homepresence.accept_suggestion`, `homepresence.dis
 Requirements: Home Assistant 2025.1 or newer. Frigate faces and outside persons need the MQTT integration.
 
 ### Floor plan (preview)
-The integration serves its own dashboard card – nothing extra to install. Add a card of type
-`custom:homepresence-floor-card` (option `floor: <floor id>`, or pick the floor in the editor).
+The integration brings its own page and card – nothing extra to install. Admins find **Floor plan** in the sidebar
+(switch it off under *Configure → General*). To put the plan into a dashboard, add a card of type
+`custom:homepresence-floor-card` (option `floor: <floor id>`; without it the floor can be picked on the card).
 
 1. **Draw** (admins: *Edit* on the card): choose the floor and a grid of 0.25 or 0.5 m, tap the corners of the outer
    wall, drag rectangles for your areas (several per area for an L shape; mark garden or terrace as *outdoor*), and
@@ -157,8 +158,9 @@ wie *Gäste im Haus* und *Fremde in der Nähe*. Lokal, erklärbar, ohne Cloud.
 - **Robust:** schlägt eine Auswertung fehl, sind alle Entitäten `unavailable` statt mit altem Wert.
 - **Kein Alarm:** schaltet nie etwas scharf oder unscharf.
 
-**Grundriss (Vorschau):** Karte `custom:homepresence-floor-card` – liefert die Integration selbst aus. Als Admin
-*Bearbeiten*: Stockwerk und Raster wählen, Aussenwand antippen, Rechtecke für die Bereiche aufziehen (L-Form = mehrere,
+**Grundriss (Vorschau):** Admins finden **Grundriss** in der Seitenleiste (abschaltbar unter *Konfigurieren →
+Allgemein*); für ein Dashboard gibt es die Karte `custom:homepresence-floor-card` – beides liefert die Integration selbst
+aus. *Bearbeiten*: Stockwerk und Raster wählen, Aussenwand antippen, Rechtecke für die Bereiche aufziehen (L-Form = mehrere,
 Garten/Terrasse = *Aussen*), Away-Zone ausserhalb des Hauses, optional ein Hintergrundbild aus `/local/…` zum
 Nachzeichnen. Nach jedem Bereich erscheinen seine Geräte in einer Liste: auf die Karte ziehen (oder antippen, dann auf die
 Karte tippen); Fenster, Türen und Schlösser rasten an der nächsten Wand ein und wandern mit ihr. Gespeichert wird in `.storage/homepresence.map`.

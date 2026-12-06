@@ -11,10 +11,12 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
 from .const import (
+    CONF_FLOOR_PANEL,
     CONF_IGNORED,
     CONF_PEOPLE,
     CONF_PERSONS,
     CONF_VISITORS,
+    DEFAULT_FLOOR_PANEL,
     DOMAIN,
     SERVICE_ACCEPT,
     SERVICE_DISMISS,
@@ -22,7 +24,7 @@ from .const import (
 )
 from .coordinator import PresenceConfigEntry, PresenceCoordinator
 from .explain import explain
-from .frontend import async_register_card
+from .frontend import async_register_card, async_register_panel, async_remove_panel
 from .websocket import async_setup_floorplans
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
@@ -107,6 +109,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: PresenceConfigEntry) -> 
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_reload))
+    if entry.options.get(CONF_FLOOR_PANEL, DEFAULT_FLOOR_PANEL):
+        await async_register_panel(hass)
+        entry.async_on_unload(lambda: async_remove_panel(hass))
     return True
 
 

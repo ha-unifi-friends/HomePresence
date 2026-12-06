@@ -18,6 +18,8 @@ CONF_OUTSIDE_ZONES: Final = "outside_zones"
 CONF_IGNORED: Final = "ignored"
 CONF_ARRIVAL_GRACE: Final = "arrival_grace_minutes"  # coming home: arriving until an entrance door opened and closed
 DEFAULT_ARRIVAL_GRACE: Final = 5
+CONF_FLOOR_PANEL: Final = "floor_plan_panel"  # "Floor plan" in the sidebar (admins only)
+DEFAULT_FLOOR_PANEL: Final = True
 CONF_PEOPLE: Final = "people"  # per person extras: {person entity: {trackers, rooms, faces, lock_users}}
 
 DEFAULT_FRIGATE_PREFIX: Final = "frigate"

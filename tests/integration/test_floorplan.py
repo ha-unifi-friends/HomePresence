@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from homeassistant.components.frontend import DATA_PANELS, async_panel_exists
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.setup import async_setup_component
 
+from custom_components.homepresence.const import CONF_FLOOR_PANEL
 from custom_components.homepresence.floorplan import STORAGE_KEY, FloorPlans, normalize, valid_floor
-from custom_components.homepresence.frontend import CARD_URL
+from custom_components.homepresence.frontend import CARD_URL, PANEL_PATH
 
-from .test_integration import _setup
+from .test_integration import OPTIONS, _setup
 
 FLOOR = {
     "outline": [[0, 0], [12, 0], [12, 8], [0, 8]],
@@ -156,3 +158,28 @@ async def test_card_file_is_served(hass: HomeAssistant, hass_client) -> None:
     text = await resp.text()
     assert "customElements.define(CARD, HomePresenceFloorCard)" in text
     assert "// --- end lit ---" in text
+
+
+async def test_sidebar_panel_for_admins(hass: HomeAssistant) -> None:
+    assert await async_setup_component(hass, "http", {})
+    entry = await _setup(hass)
+    panel = hass.data[DATA_PANELS][PANEL_PATH]
+    assert panel.require_admin and panel.sidebar_icon == "mdi:floor-plan"
+    assert panel.config["_panel_custom"]["name"] == "homepresence-floor-panel"
+    assert panel.config["_panel_custom"]["module_url"].startswith(CARD_URL + "?v=")
+
+    # switched off in the options: gone after the reload, back when switched on again
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_FLOOR_PANEL: False})
+    await hass.async_block_till_done()
+    assert not async_panel_exists(hass, PANEL_PATH)
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_FLOOR_PANEL: True})
+    await hass.async_block_till_done()
+    assert async_panel_exists(hass, PANEL_PATH)
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert not async_panel_exists(hass, PANEL_PATH)
+
+
+async def test_no_panel_when_switched_off(hass: HomeAssistant) -> None:
+    await _setup(hass, {**OPTIONS, CONF_FLOOR_PANEL: False})
+    assert not async_panel_exists(hass, PANEL_PATH)

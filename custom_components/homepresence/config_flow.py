@@ -16,6 +16,7 @@ from homeassistant.helpers import selector
 from .const import (
     CONF_ARRIVAL_GRACE,
     CONF_ENTRANCES,
+    CONF_FLOOR_PANEL,
     CONF_GUEST_WIFI,
     CONF_OUTSIDE_AREAS,
     CONF_OUTSIDE_ZONES,
@@ -23,6 +24,7 @@ from .const import (
     CONF_PERSONS,
     CONF_VISITORS,
     DEFAULT_ARRIVAL_GRACE,
+    DEFAULT_FLOOR_PANEL,
     DOMAIN,
     NAME,
 )
@@ -57,6 +59,7 @@ def _general_schema(d: dict[str, Any], *, advanced: bool = False) -> vol.Schema:
     if advanced:
         fields[vol.Optional(CONF_OUTSIDE_ZONES, default=d.get(CONF_OUTSIDE_ZONES, []))] = _TEXTS
         fields[vol.Optional(CONF_ARRIVAL_GRACE, default=d.get(CONF_ARRIVAL_GRACE, DEFAULT_ARRIVAL_GRACE))] = _MINUTES
+        fields[vol.Optional(CONF_FLOOR_PANEL, default=d.get(CONF_FLOOR_PANEL, DEFAULT_FLOOR_PANEL))] = bool
     return vol.Schema(fields)
 
 

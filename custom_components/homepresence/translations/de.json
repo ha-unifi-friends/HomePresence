@@ -48,11 +48,13 @@
           "entrances": "Eingangstüren (leer = jede Tür drinnen)",
           "guest_wifi": "Zähler für Gäste-WLAN-Clients",
           "outside_zones": "Kamera-Zonen, die aussen liegen (optional)",
-          "arrival_grace_minutes": "Ankunfts-Kulanz (Minuten)"
+          "arrival_grace_minutes": "Ankunfts-Kulanz (Minuten)",
+          "floor_plan_panel": "Grundriss in der Seitenleiste"
         },
         "data_description": {
           "outside_zones": "Nur für Kameras, die auch Strasse oder Garten sehen, z. B. durch ein Fenster. Sonst leer lassen.",
-          "arrival_grace_minutes": "Beim Heimkommen hört man das Handy oft schon drinnen, bevor die Person drin ist. So lange – oder bis eine Eingangstür auf- und wieder zugegangen ist – bleibt die Person «arriving» und darf die Person sein, die eine Aussenkamera sieht (kein Fremder). 0 = aus."
+          "arrival_grace_minutes": "Beim Heimkommen hört man das Handy oft schon drinnen, bevor die Person drin ist. So lange – oder bis eine Eingangstür auf- und wieder zugegangen ist – bleibt die Person «arriving» und darf die Person sein, die eine Aussenkamera sieht (kein Fremder). 0 = aus.",
+          "floor_plan_panel": "Zeigt «Grundriss» in der Seitenleiste für Admins – der Plan auf einer eigenen Seite, ohne Dashboard."
         }
       },
       "pick_person": {

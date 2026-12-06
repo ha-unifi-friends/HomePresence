@@ -378,9 +378,16 @@ class HomePresenceFloorCard extends LitElement {
 
   _renderView() {
     const floor = this._map.floors[this._floorId];
+    // without a fixed floor (sidebar page, or a card set up so) the floor can be picked here
+    const floors = this._meta.floors.map((f) => f.floor_id);
+    if (this._meta.areas.some((a) => a.floor_id === NO_FLOOR) || this._map.floors[NO_FLOOR]) floors.push(NO_FLOOR);
     return html`
       <div class="head">
-        <span class="title">${this._config.title || this._floorName(this._floorId)}</span>
+        ${this._config.floor || floors.length < 2
+          ? html`<span class="title">${this._config.title || this._floorName(this._floorId)}</span>`
+          : html`<select class="title" aria-label=${this._t("floor")} @change=${(e) => (this._floorId = e.target.value)}>
+              ${floors.map((f) => html`<option value=${f} ?selected=${f === this._floorId}>${this._floorName(f)}</option>`)}
+            </select>`}
         ${this._isAdmin ? html`<button class="small" @click=${this._startEdit}>${this._t("edit")}</button>` : nothing}
       </div>
       ${floor ? this._renderPlan(floor, false) : html`<div class="msg">${this._t("no_plan")}</div>`}
@@ -1101,6 +1108,16 @@ class HomePresenceFloorCard extends LitElement {
       font-size: 1.15em;
       font-weight: 500;
     }
+    select.title {
+      font: inherit;
+      font-size: 1.15em;
+      font-weight: 500;
+      color: inherit;
+      background: transparent;
+      border: none;
+      padding: 2px 0;
+      cursor: pointer;
+    }
     .plan-wrap {
       position: relative;
       margin: 0 auto;
@@ -1413,3 +1430,60 @@ if (!customElements.get(CARD)) {
     description: "Floor plan with areas – who is where.",
   });
 }
+
+// ------------------------------------------------------------------------------------------------ sidebar panel
+// "Floor plan" in the sidebar (registered by the integration): the card on a page of its own, no dashboard needed.
+const PANEL = "homepresence-floor-panel";
+
+class HomePresenceFloorPanel extends LitElement {
+  static properties = { hass: { attribute: false }, narrow: { type: Boolean }, panel: { attribute: false } };
+
+  constructor() {
+    super();
+    this.narrow = false;
+  }
+
+  render() {
+    const title = (this.panel && this.panel.title) || "HomePresence";
+    return html`
+      <div class="toolbar">
+        <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
+        <div class="main-title">${title}</div>
+      </div>
+      <div class="content">
+        <homepresence-floor-card .hass=${this.hass} ._config=${{}} class="panel"></homepresence-floor-card>
+      </div>
+    `;
+  }
+
+  static styles = css`
+    :host {
+      display: block;
+      min-height: 100vh;
+      background: var(--primary-background-color);
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      height: var(--header-height, 56px);
+      padding: 0 12px;
+      box-sizing: border-box;
+      background: var(--app-header-background-color, var(--primary-color, #03a9f4));
+      color: var(--app-header-text-color, var(--text-primary-color, #fff));
+      border-bottom: var(--app-header-border-bottom, none);
+    }
+    .main-title {
+      margin-left: 12px;
+      font-size: 20px;
+      line-height: 20px;
+      flex: 1;
+    }
+    .content {
+      padding: 16px;
+      max-width: 1600px;
+      margin: 0 auto;
+    }
+  `;
+}
+
+if (!customElements.get(PANEL)) customElements.define(PANEL, HomePresenceFloorPanel);
