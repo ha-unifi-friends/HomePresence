@@ -9,11 +9,16 @@ Later phases add BLE samples and estimated scanner positions to the same store.
                            "background": {"url": "/local/…" | null, "x": 0, "y": 0, "scale": 1.0, "opacity": 0.4},
                            "areas": [{"area_id": "…", "outdoor": false, "rects": [{"x", "y", "w", "h"}]}],
                            "virtual_zones": [{"type": "away", "rects": [{"x", "y", "w", "h"}]}],
-                           "pins": {"<entity_id>": {"x", "y"}}}},
+                           "pins": {"<entity_id>": {"x", "y"[, "wall", "offset", "angle"]}}}},
  "scanners": {}, "samples": []}
 ```
 
 `background.scale` = metres per 100 image pixels (1.0: a 1000 px wide image is 10 m wide).
+
+A pin may sit on a wall (windows, doors, locks): `wall` names the edge – `outline:<i>` (from corner i to the next) or
+`area:<area_id>:<rect index>:<n|e|s|w>` – `offset` is the distance from the edge's start in metres and `angle` its
+direction (0 = horizontal, 90 = vertical). The card places it from the wall, so it moves along when the wall moves;
+`x`/`y` are the last position, used when the wall no longer exists.
 """
 
 from __future__ import annotations
@@ -40,6 +45,14 @@ _size = vol.All(vol.Coerce(float), vol.Range(min=0.05, max=MAX_M), lambda v: rou
 _point = vol.All(vol.ExactSequence([_metres, _metres]), list)
 POINT = vol.Schema({vol.Required("x"): _metres, vol.Required("y"): _metres})
 RECT = POINT.extend({vol.Required("w"): _size, vol.Required("h"): _size})
+WALL = vol.All(cv.string, vol.Match(r"^(outline:\d+|area:[^:]+:\d+:[nesw])$"))
+PIN = POINT.extend(
+    {
+        vol.Optional("wall"): WALL,
+        vol.Optional("offset"): vol.All(vol.Coerce(float), vol.Range(min=0, max=MAX_M), lambda v: round(v, 2)),
+        vol.Optional("angle"): vol.All(vol.Coerce(float), vol.Range(min=-360, max=360), lambda v: round(v, 1)),
+    }
+)
 _rects = vol.All([RECT], vol.Length(max=50))
 
 
@@ -76,7 +89,7 @@ FLOOR = vol.Schema(
         vol.Optional("background", default=dict): BACKGROUND,
         vol.Optional("areas", default=list): vol.All([AREA], vol.Length(max=200)),
         vol.Optional("virtual_zones", default=list): vol.All([ZONE], vol.Length(max=10)),
-        vol.Optional("pins", default=dict): vol.Schema({cv.entity_id: POINT}),
+        vol.Optional("pins", default=dict): vol.Schema({cv.entity_id: PIN}),
     }
 )
 

@@ -51,6 +51,22 @@ const TEXT = {
     away: "Away",
     unsaved: "unsaved",
     drawn: "drawn",
+    t_place: "Devices",
+    hint_place: "Drag a device onto the plan – or tap it, then tap the plan. Windows and doors snap to the nearest wall.",
+    armed: "Now tap the plan to place it.",
+    all_areas: "All areas",
+    search: "Search …",
+    f_all: "All",
+    f_light: "Lights",
+    f_opening: "Windows & doors",
+    f_climate: "Climate",
+    f_media: "Media",
+    f_sensor: "Sensors",
+    f_other: "Other",
+    placed: "placed",
+    no_entities: "No devices.",
+    unpin: "Remove from plan",
+    on_wall: "on the wall",
   },
   de: {
     loading: "Grundriss wird geladen …",
@@ -88,6 +104,22 @@ const TEXT = {
     away: "Weg",
     unsaved: "nicht gespeichert",
     drawn: "gezeichnet",
+    t_place: "Geräte",
+    hint_place: "Gerät auf die Karte ziehen – oder antippen und dann auf die Karte tippen. Fenster und Türen rasten an der nächsten Wand ein.",
+    armed: "Jetzt auf die Karte tippen, um es zu platzieren.",
+    all_areas: "Alle Bereiche",
+    search: "Suchen …",
+    f_all: "Alle",
+    f_light: "Licht",
+    f_opening: "Fenster & Türen",
+    f_climate: "Klima",
+    f_media: "Medien",
+    f_sensor: "Sensoren",
+    f_other: "Sonstige",
+    placed: "platziert",
+    no_entities: "Keine Geräte.",
+    unpin: "Von der Karte entfernen",
+    on_wall: "an der Wand",
   },
 };
 
@@ -128,6 +160,110 @@ function extentOf(floor, bgSize) {
   return { w, h };
 }
 
+// ------------------------------------------------------------------------------------------------ walls
+const WALL_SNAP_M = 0.5; // windows and doors snap to a wall this close
+const OPENING_BAR_M = 0.8; // drawn length of a window or door on its wall
+
+/** Every wall: the edges of the outer wall and of all area rectangles, each with a stable reference. */
+function walls(floor) {
+  const out = [];
+  const o = floor.outline;
+  const n = o.length;
+  for (let i = 0; n >= 2 && i < (n === 2 ? 1 : n); i++) out.push({ ref: `outline:${i}`, a: o[i], b: o[(i + 1) % n] });
+  floor.areas.forEach((area) =>
+    area.rects.forEach((r, ri) => {
+      const id = `area:${area.area_id}:${ri}`;
+      out.push({ ref: `${id}:n`, a: [r.x, r.y], b: [r.x + r.w, r.y] });
+      out.push({ ref: `${id}:e`, a: [r.x + r.w, r.y], b: [r.x + r.w, r.y + r.h] });
+      out.push({ ref: `${id}:s`, a: [r.x, r.y + r.h], b: [r.x + r.w, r.y + r.h] });
+      out.push({ ref: `${id}:w`, a: [r.x, r.y], b: [r.x, r.y + r.h] });
+    }),
+  );
+  return out;
+}
+
+const wallAngle = (e) => {
+  const deg = (Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) * 180) / Math.PI;
+  return Math.round(((deg % 180) + 180) % 180);
+};
+
+/** Point on a wall at `offset` metres from its start (clamped to the wall). */
+function onWall(e, offset) {
+  const len = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]) || 1;
+  const t = Math.min(Math.max(offset, 0), len) / len;
+  return { x: r2(e.a[0] + t * (e.b[0] - e.a[0])), y: r2(e.a[1] + t * (e.b[1] - e.a[1])), angle: wallAngle(e) };
+}
+
+/** The nearest wall within WALL_SNAP_M: reference, offset along it and the snapped point. */
+function snapToWall(floor, p) {
+  let best = null;
+  for (const e of walls(floor)) {
+    const dx = e.b[0] - e.a[0];
+    const dy = e.b[1] - e.a[1];
+    const len2 = dx * dx + dy * dy;
+    if (!len2) continue;
+    const t = Math.min(1, Math.max(0, ((p.x - e.a[0]) * dx + (p.y - e.a[1]) * dy) / len2));
+    const qx = e.a[0] + t * dx;
+    const qy = e.a[1] + t * dy;
+    const d = Math.hypot(p.x - qx, p.y - qy);
+    if (d <= WALL_SNAP_M && (!best || d < best.d)) best = { d, e, offset: r2(t * Math.sqrt(len2)) };
+  }
+  if (!best) return null;
+  return { wall: best.e.ref, offset: best.offset, ...onWall(best.e, best.offset) };
+}
+
+/** Where a pin is now: on its wall if the wall still exists, else at its stored position. */
+function pinPos(floor, pin) {
+  if (pin.wall) {
+    const e = walls(floor).find((w) => w.ref === pin.wall);
+    if (e) return onWall(e, pin.offset || 0);
+  }
+  return { x: pin.x, y: pin.y, angle: pin.angle || 0 };
+}
+
+// ------------------------------------------------------------------------------------------------ entities
+const OPENING_CLASSES = {
+  binary_sensor: ["door", "window", "garage_door", "opening"],
+  cover: ["window", "door", "garage"],
+};
+
+function isOpening(hass, eid) {
+  const domain = eid.split(".")[0];
+  if (domain === "lock") return true;
+  const dc = hass.states[eid] && hass.states[eid].attributes.device_class;
+  return !!(OPENING_CLASSES[domain] && OPENING_CLASSES[domain].includes(dc));
+}
+
+function entityType(hass, eid) {
+  const domain = eid.split(".")[0];
+  const dc = hass.states[eid] && hass.states[eid].attributes.device_class;
+  if (domain === "light" || domain === "switch") return "light";
+  if (isOpening(hass, eid)) return "opening";
+  if (domain === "climate" || domain === "fan" || domain === "humidifier" || domain === "water_heater") return "climate";
+  if (domain === "sensor" && ["temperature", "humidity"].includes(dc)) return "climate";
+  if (domain === "media_player") return "media";
+  if (domain === "sensor" || domain === "binary_sensor") return "sensor";
+  return "other";
+}
+
+/** Area of an entity: its own, else its device's (as Home Assistant does it). */
+function entityArea(hass, eid) {
+  const e = hass.entities && hass.entities[eid];
+  if (!e) return null;
+  if (e.area_id) return e.area_id;
+  const dev = e.device_id && hass.devices && hass.devices[e.device_id];
+  return (dev && dev.area_id) || null;
+}
+
+/** Entities worth placing: visible, not configuration or diagnostics, with a state. */
+function placeable(hass) {
+  return Object.values(hass.entities || {})
+    .filter((e) => !e.hidden && !e.entity_category && hass.states[e.entity_id])
+    .map((e) => e.entity_id);
+}
+
+const entityName = (hass, eid) => (hass.states[eid] && hass.states[eid].attributes.friendly_name) || eid;
+
 /** Largest rect of a list – where the label goes. */
 const largest = (rects) => rects.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a), rects[0]);
 
@@ -150,6 +286,13 @@ class HomePresenceFloorCard extends LitElement {
     _error: { state: true },
     _bgSize: { state: true },
     _dirty: { state: true },
+    _pinSel: { state: true },
+    _armed: { state: true },
+    _ghost: { state: true },
+    _listArea: { state: true },
+    _allAreas: { state: true },
+    _type: { state: true },
+    _search: { state: true },
   };
 
   constructor() {
@@ -164,6 +307,14 @@ class HomePresenceFloorCard extends LitElement {
     this._drag = null;
     this._dirty = false;
     this._loading = false;
+    this._pinSel = null;
+    this._armed = null;
+    this._ghost = null;
+    this._listArea = null;
+    this._allAreas = false;
+    this._type = "all";
+    this._search = "";
+    this._listDrag = null;
   }
 
   static getStubConfig(hass) {
@@ -241,14 +392,15 @@ class HomePresenceFloorCard extends LitElement {
     const w = editing ? Math.max(ext.w + 4, MIN_EXTENT.w) : Math.max(ext.w, 1);
     const h = editing ? Math.max(ext.h + 4, MIN_EXTENT.h) : Math.max(ext.h, 1);
     const pad = editing ? 1 : 0.3;
+    const vb = { x: -pad, y: -pad, w: w + 2 * pad, h: h + 2 * pad };
     const g = this._grid;
     const bg = floor.background;
     const sel = this._sel;
     const label = Math.max(0.3, Math.min(0.5, Math.max(w, h) / 40));
     return html`
-      <svg
-        class="plan ${editing ? "editing" : ""}"
-        viewBox="${-pad} ${-pad} ${w + 2 * pad} ${h + 2 * pad}"
+      <div
+        class="plan-wrap ${editing ? "editing" : ""}"
+        style="aspect-ratio: ${vb.w} / ${vb.h}; width: min(100%, calc(75vh * ${vb.w / vb.h}));"
         tabindex=${editing ? 0 : -1}
         @pointerdown=${editing ? this._down : null}
         @pointermove=${editing ? this._move : null}
@@ -256,6 +408,7 @@ class HomePresenceFloorCard extends LitElement {
         @pointercancel=${editing ? this._up : null}
         @keydown=${editing ? this._key : null}
       >
+      <svg class="plan" viewBox="${vb.x} ${vb.y} ${vb.w} ${vb.h}" preserveAspectRatio="none">
         ${editing
           ? svg`<defs>
               <pattern id="hp-grid" width=${g} height=${g} patternUnits="userSpaceOnUse">
@@ -294,9 +447,51 @@ class HomePresenceFloorCard extends LitElement {
           const r = largest(z.rects);
           return svg`<text class="label zone-label" x=${r.x + r.w / 2} y=${r.y + r.h / 2} font-size=${label}>${this._t("away")}</text>`;
         })}
+        ${this._renderOpenings(floor)}
         ${editing ? this._renderEditOverlay(floor, label) : nothing}
       </svg>
+      ${this._renderPins(floor, vb, editing)}
+      </div>
     `;
+  }
+
+  /** Windows and doors as a bar along their wall (below their icon). */
+  _renderOpenings(floor) {
+    if (!this.hass) return nothing;
+    return Object.entries(floor.pins)
+      .filter(([eid]) => isOpening(this.hass, eid))
+      .map(([eid, pin]) => {
+        const p = pinPos(floor, pin);
+        const a = (p.angle * Math.PI) / 180;
+        const dx = (Math.cos(a) * OPENING_BAR_M) / 2;
+        const dy = (Math.sin(a) * OPENING_BAR_M) / 2;
+        const open = this.hass.states[eid] && ["on", "open", "opening", "unlocked"].includes(this.hass.states[eid].state);
+        return svg`<line class="opening ${open ? "open" : ""}" x1=${p.x - dx} y1=${p.y - dy} x2=${p.x + dx} y2=${p.y + dy} />`;
+      });
+  }
+
+  /** Pinned entities as icons in an HTML layer over the plan (same coordinates, in % of the view box). */
+  _renderPins(floor, vb, editing) {
+    if (!this.hass) return nothing;
+    const items = Object.entries(floor.pins).map(([eid, pin]) => ({ eid, ...pinPos(floor, pin) }));
+    if (this._ghost) items.push({ eid: this._ghost.eid, ghost: true, ...this._ghost });
+    return html`<div class="pins">
+      ${items.map((it) => {
+        const st = this.hass.states[it.eid];
+        const left = ((it.x - vb.x) / vb.w) * 100;
+        const top = ((it.y - vb.y) / vb.h) * 100;
+        const rot = isOpening(this.hass, it.eid) ? it.angle || 0 : 0;
+        return html`<div
+          class="pin ${it.ghost ? "ghost" : ""} ${this._pinSel === it.eid && !it.ghost ? "sel" : ""} ${editing ? "edit" : ""}"
+          style="left:${left}%;top:${top}%;transform:translate(-50%,-50%) rotate(${rot}deg)"
+          data-kind=${it.ghost ? "" : "pin"}
+          data-eid=${it.eid}
+          title=${entityName(this.hass, it.eid)}
+        >
+          ${st ? html`<ha-state-icon .hass=${this.hass} .stateObj=${st}></ha-state-icon>` : html`<span>?</span>`}
+        </div>`;
+      })}
+    </div>`;
   }
 
   _renderEditOverlay(floor, label) {
@@ -357,7 +552,7 @@ class HomePresenceFloorCard extends LitElement {
         ${this._dirty ? html`<span class="dirty">● ${this._t("unsaved")}</span>` : nothing}
       </div>
       <div class="toolbar tools">
-        ${["select", "outline", "rect", "away"].map(
+        ${["select", "outline", "rect", "away", "place"].map(
           (t) => html`<button class="tool ${this._tool === t ? "on" : ""}" @click=${() => this._setTool(t)}>
             ${this._t(`t_${t}`)}
           </button>`,
@@ -379,8 +574,18 @@ class HomePresenceFloorCard extends LitElement {
             <button class="small" @click=${this._clearOutline} ?disabled=${!d.outline.length}>${this._t("clear_outline")}</button>
           </div>`
         : nothing}
-      <div class="hint">${this._t(`hint_${this._tool}`)}</div>
-      ${this._renderPlan(d, true)}
+      <div class="hint">${this._armed ? this._t("armed") : this._t(`hint_${this._tool}`)}</div>
+      <div class="work">
+        <div class="canvas">${this._renderPlan(d, true)}</div>
+        ${this._tool === "place" ? this._renderEntityList() : nothing}
+      </div>
+      ${this._pinSel && d.pins[this._pinSel]
+        ? html`<div class="panel">
+            <b>${this._t("selected")}:</b> ${entityName(this.hass, this._pinSel)}
+            ${d.pins[this._pinSel].wall ? html`<span class="muted">(${this._t("on_wall")})</span>` : nothing}
+            <button class="small danger" @click=${this._unpin}>${this._t("unpin")}</button>
+          </div>`
+        : nothing}
       ${sel
         ? html`<div class="panel">
             <b>${this._t("selected")}:</b>
@@ -424,6 +629,118 @@ class HomePresenceFloorCard extends LitElement {
     `;
   }
 
+  _renderEntityList() {
+    const hass = this.hass;
+    const pins = this._draft.pins;
+    const area = this._listArea || this._areaId;
+    const q = this._search.trim().toLowerCase();
+    const list = placeable(hass)
+      .filter((eid) => this._allAreas || entityArea(hass, eid) === area)
+      .filter((eid) => this._type === "all" || entityType(hass, eid) === this._type)
+      .filter((eid) => !q || eid.includes(q) || entityName(hass, eid).toLowerCase().includes(q))
+      .sort((a, b) => entityName(hass, a).localeCompare(entityName(hass, b)))
+      .slice(0, 300);
+    const areas = this._meta.areas;
+    return html`<div class="entities">
+      <div class="toolbar">
+        <select ?disabled=${this._allAreas} @change=${(e) => (this._listArea = e.target.value)}>
+          ${areas.map((a) => html`<option value=${a.area_id} ?selected=${a.area_id === area}>${a.name}</option>`)}
+        </select>
+        <label class="check"><input type="checkbox" .checked=${this._allAreas}
+          @change=${(e) => (this._allAreas = e.target.checked)} />${this._t("all_areas")}</label>
+      </div>
+      <div class="chips">
+        ${["all", "light", "opening", "climate", "media", "sensor", "other"].map(
+          (t) => html`<button class="chip ${this._type === t ? "on" : ""}" @click=${() => (this._type = t)}>
+            ${this._t(`f_${t}`)}</button>`,
+        )}
+      </div>
+      <input class="search" type="search" placeholder=${this._t("search")} .value=${this._search}
+        @input=${(e) => (this._search = e.target.value)} />
+      <ul>
+        ${list.length
+          ? list.map(
+              (eid) => html`<li
+                class="${pins[eid] ? "placed" : ""} ${this._armed === eid ? "armed" : ""}"
+                data-eid=${eid}
+                @pointerdown=${this._listDown}
+                @pointermove=${this._listMove}
+                @pointerup=${this._listUp}
+                @pointercancel=${this._listUp}
+              >
+                <ha-state-icon .hass=${hass} .stateObj=${hass.states[eid]}></ha-state-icon>
+                <span class="name">${entityName(hass, eid)}</span>
+                ${pins[eid] ? html`<span class="tick" title=${this._t("placed")}>✓</span>` : nothing}
+              </li>`,
+            )
+          : html`<li class="muted">${this._t("no_entities")}</li>`}
+      </ul>
+    </div>`;
+  }
+
+  // -------------------------------------------------------------------------------------------- placing pins
+  /** Where an entity lands at plan point p: on the nearest wall for windows and doors, else where dropped. */
+  _placeAt(eid, p) {
+    if (isOpening(this.hass, eid)) {
+      const snap = snapToWall(this._draft, p);
+      if (snap) return snap;
+    }
+    return { x: r2(Math.round(p.x / 0.05) * 0.05), y: r2(Math.round(p.y / 0.05) * 0.05) };
+  }
+
+  _setPin(eid, pos) {
+    const pin = { x: pos.x, y: pos.y };
+    if (pos.wall) Object.assign(pin, { wall: pos.wall, offset: pos.offset, angle: pos.angle });
+    this._draft.pins[eid] = pin;
+    this._pinSel = eid;
+    this._changed();
+  }
+
+  _unpin() {
+    if (!this._pinSel) return;
+    delete this._draft.pins[this._pinSel];
+    this._pinSel = null;
+    this._changed();
+  }
+
+  /** Plan point under a screen position, or null when it is not over the plan. */
+  _planPointAt(clientX, clientY) {
+    const el = this.renderRoot.querySelector(".plan-wrap");
+    if (!el) return null;
+    const b = el.getBoundingClientRect();
+    if (clientX < b.left || clientX > b.right || clientY < b.top || clientY > b.bottom) return null;
+    return this._point({ clientX, clientY });
+  }
+
+  _listDown(ev) {
+    const eid = ev.currentTarget.dataset.eid;
+    this._listDrag = { eid, x0: ev.clientX, y0: ev.clientY, moved: false };
+    ev.currentTarget.setPointerCapture && ev.currentTarget.setPointerCapture(ev.pointerId);
+    ev.preventDefault();
+  }
+
+  _listMove(ev) {
+    const drag = this._listDrag;
+    if (!drag) return;
+    if (Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) > 6) drag.moved = true;
+    if (!drag.moved) return;
+    const p = this._planPointAt(ev.clientX, ev.clientY);
+    this._ghost = p ? { eid: drag.eid, ...this._placeAt(drag.eid, p) } : null;
+  }
+
+  _listUp(ev) {
+    const drag = this._listDrag;
+    this._listDrag = null;
+    this._ghost = null;
+    if (!drag) return;
+    if (!drag.moved) {
+      this._armed = this._armed === drag.eid ? null : drag.eid; // tap: place with the next tap on the plan
+      return;
+    }
+    const p = this._planPointAt(ev.clientX, ev.clientY);
+    if (p) this._setPin(drag.eid, this._placeAt(drag.eid, p));
+  }
+
   // -------------------------------------------------------------------------------------------- editor state
   _startEdit() {
     this._openFloor(this._floorId);
@@ -435,10 +752,13 @@ class HomePresenceFloorCard extends LitElement {
     this._draft = clone(this._map.floors[fid] || emptyFloor());
     for (const k of Object.keys(emptyFloor())) if (this._draft[k] === undefined) this._draft[k] = emptyFloor()[k];
     this._sel = null;
+    this._pinSel = null;
+    this._armed = null;
     this._dirty = false;
     this._msg = null;
     const here = this._meta.areas.find((a) => a.floor_id === fid) || this._meta.areas[0];
     this._areaId = here ? here.area_id : null;
+    this._listArea = this._areaId;
     this._loadBg(this._draft.background.url);
   }
 
@@ -454,6 +774,8 @@ class HomePresenceFloorCard extends LitElement {
   _setTool(t) {
     this._tool = t;
     this._sel = null;
+    this._pinSel = null;
+    this._armed = null;
     this._preview = null;
   }
 
@@ -532,7 +854,7 @@ class HomePresenceFloorCard extends LitElement {
 
   // -------------------------------------------------------------------------------------------- pointer
   _point(ev) {
-    const el = this.renderRoot.querySelector("svg.plan");
+    const el = this.renderRoot.querySelector(".plan-wrap svg.plan");
     const m = el.getScreenCTM();
     if (!m) return { x: 0, y: 0 };
     const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(m.inverse());
@@ -545,12 +867,31 @@ class HomePresenceFloorCard extends LitElement {
 
   _down(ev) {
     if (ev.button !== undefined && ev.button !== 0) return;
-    const t = ev.target;
-    const ds = t.dataset || {};
+    const hit = ev.target.closest ? ev.target.closest("[data-kind]") : null;
+    const ds = (hit && hit.dataset) || {};
     const p = this._point(ev);
     const d = this._draft;
     const capture = () => ev.currentTarget.setPointerCapture && ev.currentTarget.setPointerCapture(ev.pointerId);
+    if (this._armed) {
+      this._setPin(this._armed, this._placeAt(this._armed, p));
+      this._armed = null;
+      ev.preventDefault();
+      return;
+    }
+    if (ds.kind === "pin" && (this._tool === "select" || this._tool === "place")) {
+      this._pinSel = ds.eid;
+      this._sel = null;
+      this._drag = { mode: "pin", eid: ds.eid };
+      capture();
+      ev.preventDefault();
+      return;
+    }
+    if (this._tool === "place") {
+      this._pinSel = null;
+      return;
+    }
     if (this._tool === "select") {
+      this._pinSel = null;
       if (ds.kind === "handle") {
         this._drag = { mode: "resize", corner: ds.corner, orig: { ...this._selRect() } };
       } else if (ds.kind === "vertex") {
@@ -612,6 +953,11 @@ class HomePresenceFloorCard extends LitElement {
       this._changed();
       return;
     }
+    if (drag.mode === "pin") {
+      const pos = this._placeAt(drag.eid, p);
+      this._setPin(drag.eid, pos);
+      return;
+    }
     const r = this._selRect();
     if (!r) return;
     const o = drag.orig;
@@ -655,7 +1001,11 @@ class HomePresenceFloorCard extends LitElement {
         gi = d.areas.length - 1;
       }
       d.areas[gi].rects.push(rect);
-      this._sel = { group: "area", gi, ri: d.areas[gi].rects.length - 1 };
+      // right after drawing an area: its devices, ready to be placed
+      this._tool = "place";
+      this._listArea = this._areaId;
+      this._allAreas = false;
+      this._sel = null;
     } else {
       let gi = d.virtual_zones.findIndex((z) => z.type === "away");
       if (gi < 0) {
@@ -669,10 +1019,13 @@ class HomePresenceFloorCard extends LitElement {
   }
 
   _key(ev) {
-    if ((ev.key === "Delete" || ev.key === "Backspace") && this._sel) {
-      this._removeSel();
+    if ((ev.key === "Delete" || ev.key === "Backspace") && (this._sel || this._pinSel)) {
+      if (this._pinSel) this._unpin();
+      else this._removeSel();
       ev.preventDefault();
     } else if (ev.key === "Escape") {
+      this._armed = null;
+      this._pinSel = null;
       this._sel = null;
       this._preview = null;
       this._drag = null;
@@ -681,8 +1034,22 @@ class HomePresenceFloorCard extends LitElement {
 
   // -------------------------------------------------------------------------------------------- save
   async _save() {
+    const floor = clone(this._draft);
+    for (const [eid, pin] of Object.entries(floor.pins)) {
+      if (!pin.wall) continue;
+      const e = walls(floor).find((w) => w.ref === pin.wall);
+      if (!e) {
+        delete pin.wall; // the wall is gone: keep the last position
+        delete pin.offset;
+        continue;
+      }
+      const len = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1]);
+      pin.offset = r2(Math.min(pin.offset || 0, len));
+      Object.assign(pin, onWall(e, pin.offset));
+      floor.pins[eid] = pin;
+    }
     try {
-      const res = await this.hass.callWS({ type: `${WS}/save_floor`, floor_id: this._floorId, floor: this._draft });
+      const res = await this.hass.callWS({ type: `${WS}/save_floor`, floor_id: this._floorId, floor });
       this._map = { ...this._map, floors: { ...this._map.floors, [res.floor_id]: res.floor } };
       this._draft = clone(res.floor);
       this._dirty = false;
@@ -734,18 +1101,134 @@ class HomePresenceFloorCard extends LitElement {
       font-size: 1.15em;
       font-weight: 500;
     }
-    svg.plan {
-      width: 100%;
-      height: auto;
-      max-height: 75vh;
-      display: block;
+    .plan-wrap {
+      position: relative;
+      margin: 0 auto;
       user-select: none;
       outline: none;
     }
-    svg.plan.editing {
+    .plan-wrap.editing {
       touch-action: none;
       background: var(--secondary-background-color, #f5f5f5);
       border-radius: 6px;
+    }
+    svg.plan {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .pins {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .pin {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--card-background-color, #fff);
+      box-shadow: 0 0 0 1px var(--divider-color, #ccc);
+      color: var(--state-icon-color, #44739e);
+      --mdc-icon-size: 18px;
+    }
+    .pin.edit {
+      pointer-events: auto;
+      cursor: grab;
+    }
+    .pin.sel {
+      box-shadow: 0 0 0 2px var(--accent-color, #ff9800);
+    }
+    .pin.ghost {
+      opacity: 0.6;
+      box-shadow: 0 0 0 2px dashed var(--accent-color, #ff9800);
+    }
+    .opening {
+      stroke: var(--primary-text-color, #222);
+      stroke-width: 0.18;
+      stroke-linecap: butt;
+    }
+    .opening.open {
+      stroke: var(--warning-color, #ff9800);
+    }
+    .work {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: flex-start;
+    }
+    .canvas {
+      flex: 3 1 320px;
+      min-width: 0;
+    }
+    .entities {
+      flex: 1 1 220px;
+      max-height: 60vh;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.9em;
+    }
+    .entities ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      overflow-y: auto;
+      border: 1px solid var(--divider-color, #ccc);
+      border-radius: 6px;
+    }
+    .entities li {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--divider-color, #eee);
+      cursor: grab;
+      touch-action: none;
+      --mdc-icon-size: 18px;
+    }
+    .entities li.placed .name {
+      color: var(--secondary-text-color, #888);
+    }
+    .entities li.armed {
+      background: var(--accent-color, #ff9800);
+      color: var(--text-primary-color, #fff);
+    }
+    .entities .name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tick {
+      color: var(--success-color, #4caf50);
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    button.chip {
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 0.85em;
+    }
+    button.chip.on {
+      background: var(--primary-color, #03a9f4);
+      border-color: var(--primary-color, #03a9f4);
+      color: var(--text-primary-color, #fff);
+    }
+    input.search {
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .muted {
+      color: var(--secondary-text-color, #888);
     }
     .grid {
       fill: none;

@@ -121,7 +121,9 @@ The integration serves its own dashboard card – nothing extra to install. Add 
 1. **Draw** (admins: *Edit* on the card): choose the floor and a grid of 0.25 or 0.5 m, tap the corners of the outer
    wall, drag rectangles for your areas (several per area for an L shape; mark garden or terrace as *outdoor*), and
    drag the *away zone* outside the house. An optional background image from `/local/…` helps to trace a plan
-   (position, metres per 100 px, opacity). *Save* stores everything in `.storage/homepresence.map`.
+   (position, metres per 100 px, opacity). Right after an area is drawn, its devices appear in a list (filter by
+   type, search, *all areas*): drag them onto the plan, or tap one and then the plan. Windows, doors and locks snap to
+   the nearest wall and move along with it. *Save* stores everything in `.storage/homepresence.map`.
 2. **View** and 3. **Calibrate** follow in the next steps (lights, people and devices live on the plan; room detection
    from Bluetooth samples).
 
@@ -158,7 +160,8 @@ wie *Gäste im Haus* und *Fremde in der Nähe*. Lokal, erklärbar, ohne Cloud.
 **Grundriss (Vorschau):** Karte `custom:homepresence-floor-card` – liefert die Integration selbst aus. Als Admin
 *Bearbeiten*: Stockwerk und Raster wählen, Aussenwand antippen, Rechtecke für die Bereiche aufziehen (L-Form = mehrere,
 Garten/Terrasse = *Aussen*), Away-Zone ausserhalb des Hauses, optional ein Hintergrundbild aus `/local/…` zum
-Nachzeichnen. Gespeichert wird in `.storage/homepresence.map`.
+Nachzeichnen. Nach jedem Bereich erscheinen seine Geräte in einer Liste: auf die Karte ziehen (oder antippen, dann auf die
+Karte tippen); Fenster, Türen und Schlösser rasten an der nächsten Wand ein und wandern mit ihr. Gespeichert wird in `.storage/homepresence.map`.
 
 Installation wie oben (Marketplace → «Add from a GitHub link», oder HACS → Benutzerdefinierte Repositories).
 Passt gut zu [Advanced Presence Detection](https://github.com/Vicingtosh/Advanced-Presence-Detection): deren

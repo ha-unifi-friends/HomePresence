@@ -20,7 +20,11 @@ FLOOR = {
         {"area_id": "area_b", "rects": [{"x": 5, "y": 1, "w": 4, "h": 3}, {"x": 5, "y": 4, "w": 2, "h": 3}]},
     ],
     "virtual_zones": [{"type": "away", "rects": [{"x": 14, "y": 1, "w": 4, "h": 4}]}],
-    "pins": {"light.lamp_1": {"x": 2.123, "y": 3}},
+    "pins": {
+        "light.lamp_1": {"x": 2.123, "y": 3},
+        "binary_sensor.window_1": {"x": 3, "y": 0, "wall": "outline:0", "offset": 3, "angle": 0},
+        "lock.door_1": {"x": 5, "y": 2.5, "wall": "area:area_a:0:e", "offset": 1.5, "angle": 90},
+    },
 }
 
 
@@ -63,6 +67,13 @@ async def test_store_survives_restart(hass: HomeAssistant, hass_storage) -> None
     again = FloorPlans(hass)  # a new Home Assistant run reads the same file
     await again.async_load()
     assert again.data["floors"]["floor_a"]["areas"][1]["rects"][1] == {"x": 5.0, "y": 4.0, "w": 2.0, "h": 3.0}
+    assert again.data["floors"]["floor_a"]["pins"]["lock.door_1"] == {
+        "x": 5.0,
+        "y": 2.5,
+        "wall": "area:area_a:0:e",
+        "offset": 1.5,
+        "angle": 90.0,
+    }
 
 
 async def test_store_loads_partial_data(hass: HomeAssistant, hass_storage) -> None:
@@ -115,6 +126,7 @@ async def test_ws_save_rejects_bad_input(hass: HomeAssistant, hass_ws_client) ->
         (floor_id, {"areas": [{"area_id": "a", "rects": [{"x": 0, "y": 0, "w": -1, "h": 1}]}]}),
         (floor_id, {"virtual_zones": [{"type": "street", "rects": []}]}),
         (floor_id, {"pins": {"not an entity": {"x": 0, "y": 0}}}),
+        (floor_id, {"pins": {"lock.door_1": {"x": 0, "y": 0, "wall": "roof:1"}}}),
     ]
     for i, (fid, floor) in enumerate(bad, start=1):
         await ws.send_json({"id": i, "type": "homepresence/map/save_floor", "floor_id": fid, "floor": floor})
