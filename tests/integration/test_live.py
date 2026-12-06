@@ -51,6 +51,7 @@ async def test_subscribe_live(hass: HomeAssistant, hass_ws_client) -> None:
     assert anna["id"] == "anna" and anna["area"] == area.id and anna["state"] == "room"
     assert anna["entity_id"].startswith("sensor.")
     assert live["areas"][area.id]["people"] == ["anna"]
+    assert live["scanners"] == []
     assert live["devices"] == [
         {
             "id": phone.id,

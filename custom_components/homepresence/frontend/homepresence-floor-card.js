@@ -110,6 +110,48 @@ const TEXT = {
     no_entities: "No devices.",
     unpin: "Remove from plan",
     on_wall: "on the wall",
+    v_lights: "Lights",
+    v_opening: "Windows & doors",
+    v_climate: "Climate",
+    v_media: "Media",
+    v_persons: "Persons",
+    v_devices: "Tracked devices",
+    v_alarm: "Alarm",
+    v_scanners: "BT scanners",
+    v_sensor: "Other sensors",
+    lights_off: "Lights off",
+    lights_off_title: "Lights off where nobody is",
+    lights_off_will: "These lights go off:",
+    lights_off_none: "No light can go off – every area with lights on is occupied or not known to be empty.",
+    lights_off_stay: "Stay on:",
+    lights_off_go: "Turn off {n}",
+    lights_off_done: "{n} lights turned off.",
+    r_occupied: "somebody is there",
+    r_motion: "recent motion",
+    r_unknown: "presence unknown",
+    r_outdoor: "outdoor",
+    r_excluded: "excluded",
+    r_label: "keep-on label",
+    unknown: "unknown",
+    home: "home",
+    arriving: "arriving",
+    leaving: "leaving",
+    away_state: "away",
+    guests: "{n} guests",
+    probability: "Probability",
+    confidence: "Confidence",
+    sources: "Sources",
+    devices: "Devices",
+    more_info: "More info",
+    close: "Close",
+    not_loaded: "HomePresence is not running – persons are not shown.",
+    m_away: "Away",
+    m_home: "Home",
+    m_night: "Night",
+    m_vacation: "Vacation",
+    m_custom_bypass: "Custom",
+    m_always_on: "Always on",
+    alarm_disarmed: "disarmed",
   },
   de: {
     loading: "Grundriss wird geladen …",
@@ -201,6 +243,48 @@ const TEXT = {
     no_entities: "Keine Geräte.",
     unpin: "Von der Karte entfernen",
     on_wall: "an der Wand",
+    v_lights: "Licht",
+    v_opening: "Fenster & Türen",
+    v_climate: "Klima",
+    v_media: "Medien",
+    v_persons: "Personen",
+    v_devices: "Geräte",
+    v_alarm: "Alarm",
+    v_scanners: "BT-Scanner",
+    v_sensor: "Andere Sensoren",
+    lights_off: "Licht aus",
+    lights_off_title: "Licht aus, wo niemand ist",
+    lights_off_will: "Diese Lichter gehen aus:",
+    lights_off_none: "Kein Licht kann aus – jeder Bereich mit Licht ist belegt oder nicht sicher leer.",
+    lights_off_stay: "Bleiben an:",
+    lights_off_go: "{n} ausschalten",
+    lights_off_done: "{n} Lichter ausgeschaltet.",
+    r_occupied: "jemand ist da",
+    r_motion: "kürzlich Bewegung",
+    r_unknown: "Anwesenheit unbekannt",
+    r_outdoor: "aussen",
+    r_excluded: "ausgenommen",
+    r_label: "Label «anlassen»",
+    unknown: "unbekannt",
+    home: "zuhause",
+    arriving: "kommt",
+    leaving: "geht",
+    away_state: "weg",
+    guests: "{n} Gäste",
+    probability: "Wahrscheinlichkeit",
+    confidence: "Sicherheit",
+    sources: "Quellen",
+    devices: "Geräte",
+    more_info: "Details",
+    close: "Schliessen",
+    not_loaded: "HomePresence läuft nicht – Personen werden nicht gezeigt.",
+    m_away: "Abwesend",
+    m_home: "Zuhause",
+    m_night: "Nacht",
+    m_vacation: "Ferien",
+    m_custom_bypass: "Eigene",
+    m_always_on: "Immer aktiv",
+    alarm_disarmed: "unscharf",
   },
 };
 
@@ -688,6 +772,152 @@ const entityName = (hass, eid) => (hass.states[eid] && hass.states[eid].attribut
 /** Largest rect of a list – where the label goes. */
 const largest = (rects) => rects.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a), rects[0]);
 
+// ------------------------------------------------------------------------------------------------ live view
+const FILTERS = ["light", "opening", "climate", "media", "persons", "devices", "alarm", "scanners", "sensor"];
+const DEFAULT_FILTERS = ["light", "opening", "climate", "media", "persons", "devices", "alarm"];
+const TOGGLE_DOMAINS = ["light", "switch", "fan", "input_boolean"]; // a tap toggles only these – never a lock or cover
+const SKIP_DOMAINS = new Set([
+  "automation", "button", "calendar", "camera", "conversation", "device_tracker", "event", "image", "input_button",
+  "input_datetime", "input_number", "input_select", "input_text", "notify", "number", "person", "scene", "script",
+  "select", "stt", "sun", "text", "todo", "tts", "update", "wake_word", "weather", "zone", "alarm_control_panel",
+]);
+const ALARM_COLORS = {
+  away: "#2196f3",
+  home: "#ff9800",
+  night: "#9c27b0",
+  vacation: "#00bcd4",
+  custom_bypass: "#795548",
+  always_on: "#4caf50",
+};
+const LONG_PRESS_MS = 500;
+const ICON_PX = 30;
+const AVATAR_PX = 38;
+const DEVICE_PX = 22;
+const ON_STATES = ["on", "open", "opening", "unlocked", "playing", "heat", "cool", "heat_cool", "auto", "dry", "fan_only"];
+const DEVICE_ICONS = { phone: "mdi:cellphone", watch: "mdi:watch", tablet: "mdi:tablet", laptop: "mdi:laptop" };
+
+/** Filter group of an entity in the view ("sensor" holds everything else). */
+function viewGroup(hass, eid) {
+  const t = entityType(hass, eid);
+  return t === "other" ? "sensor" : t;
+}
+
+/** Entities the view shows on its own (with an area, not ours, not config/diagnostic, not a helper). */
+function viewEntities(hass, exclude) {
+  const ex = new Set(exclude.entities);
+  return Object.values(hass.entities || {})
+    .filter(
+      (e) =>
+        !e.hidden &&
+        !e.entity_category &&
+        e.platform !== "homepresence" &&
+        hass.states[e.entity_id] &&
+        !SKIP_DOMAINS.has(e.entity_id.split(".")[0]) &&
+        !ex.has(e.entity_id) &&
+        !(e.labels || []).some((l) => exclude.labels.includes(l)),
+    )
+    .map((e) => e.entity_id);
+}
+
+/** `exclude` of the card config: a list (ids with a dot are entities, else labels) or {entities, labels}. */
+function parseExclude(value) {
+  if (!value) return { entities: [], labels: [] };
+  if (Array.isArray(value)) {
+    return { entities: value.filter((v) => v.includes(".")), labels: value.filter((v) => !v.includes(".")) };
+  }
+  return { entities: value.entities || [], labels: value.labels || [] };
+}
+
+/** Even, collision-free grid of n cells in rect r: centres and the cell size. */
+function gridLayout(n, r) {
+  if (!n || r.w <= 0 || r.h <= 0) return { cell: 0, points: [] };
+  let best = null;
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols);
+    const cell = Math.min(r.w / cols, r.h / rows);
+    if (!best || cell > best.cell) best = { cols, rows, cell };
+  }
+  const { cols, rows, cell } = best;
+  const x0 = r.x + (r.w - cols * cell) / 2 + cell / 2;
+  const y0 = r.y + (r.h - rows * cell) / 2 + cell / 2;
+  const points = [];
+  for (let i = 0; i < n; i++) points.push({ x: x0 + (i % cols) * cell, y: y0 + Math.floor(i / cols) * cell });
+  return { cell, points };
+}
+
+/** k points fanned out around a centre (one at the centre itself). */
+function fan(c, k, step) {
+  if (k <= 0) return [];
+  if (k === 1) return [{ x: c.x, y: c.y }];
+  const rad = step / (2 * Math.sin(Math.PI / k));
+  return Array.from({ length: k }, (_, i) => {
+    const a = -Math.PI / 2 + (2 * Math.PI * i) / k;
+    return { x: c.x + rad * Math.cos(a), y: c.y + rad * Math.sin(a) };
+  });
+}
+
+/** Point on the border of rect r nearest to p (p outside), or the nearest border point (p inside). */
+function edgeToward(r, p) {
+  const x = Math.min(Math.max(p.x, r.x), r.x + r.w);
+  const y = Math.min(Math.max(p.y, r.y), r.y + r.h);
+  if (x !== p.x || y !== p.y) return { x, y };
+  const d = [p.x - r.x, r.x + r.w - p.x, p.y - r.y, r.y + r.h - p.y];
+  const i = d.indexOf(Math.min(...d));
+  return [{ x: r.x, y: p.y }, { x: r.x + r.w, y: p.y }, { x: p.x, y: r.y }, { x: p.x, y: r.y + r.h }][i];
+}
+
+function bbox(points) {
+  if (!points.length) return null;
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+const initials = (name) =>
+  String(name || "?")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join("");
+
+/** Colour of an entity icon by its state (light: its own colour). */
+function stateColor(st) {
+  if (!st) return null;
+  const domain = st.entity_id.split(".")[0];
+  if (st.state === "unavailable") return "var(--disabled-text-color, #bbb)";
+  if ((domain === "light" || domain === "switch") && st.state === "on") {
+    const rgb = st.attributes.rgb_color;
+    return rgb ? `rgb(${rgb.join(",")})` : "var(--state-light-active-color, #ffc107)";
+  }
+  if (ON_STATES.includes(st.state)) return "var(--state-active-color, #ff9800)";
+  return null;
+}
+
+/** Alarmo: which modes watch a sensor, and how it stands now. */
+function alarmStatus(cfg, panel, st) {
+  if (!cfg || cfg.enabled === false) return null;
+  const modes = (cfg.modes || []).map((m) => m.replace(/^armed_/, ""));
+  if (cfg.always_on) modes.push("always_on");
+  if (!modes.length) return null;
+  const pst = panel ? panel.state : "disarmed";
+  const armed = pst.startsWith("armed_") ? pst.slice(6) : (panel && panel.attributes.arm_mode || "").replace(/^armed_/, "");
+  const active = pst.startsWith("armed_") || pst === "triggered" || pst === "pending";
+  const monitored = !!cfg.always_on || (active && modes.includes(armed));
+  const bypassed = !!(panel && (panel.attributes.bypassed_sensors || []).includes(cfg.entity_id));
+  const open = !!st && ["on", "open", "unlocked"].includes(st.state);
+  return { modes, monitored, bypassed, alert: monitored && open && !bypassed };
+}
+
+function ringGradient(modes, colors) {
+  const n = modes.length;
+  return `conic-gradient(${modes
+    .map((m, i) => `${colors[m] || "#888"} ${(i * 100) / n}% ${((i + 1) * 100) / n}%`)
+    .join(", ")})`;
+}
+
 // ------------------------------------------------------------------------------------------------ card
 class HomePresenceFloorCard extends LitElement {
   static properties = {
@@ -720,6 +950,12 @@ class HomePresenceFloorCard extends LitElement {
     _allAreas: { state: true },
     _type: { state: true },
     _search: { state: true },
+    _live: { state: true },
+    _alarmo: { state: true },
+    _filters: { state: true },
+    _personSel: { state: true },
+    _lightsOff: { state: true },
+    _wrapW: { state: true },
   };
 
   constructor() {
@@ -750,6 +986,14 @@ class HomePresenceFloorCard extends LitElement {
     this._busy = false;
     this._bgHref = null;
     this._bgUrl = undefined;
+    this._live = null;
+    this._alarmo = null;
+    this._filters = null;
+    this._personSel = null;
+    this._lightsOff = null;
+    this._wrapW = 0;
+    this._liveSub = null;
+    this._press = null;
   }
 
   static getStubConfig(hass) {
@@ -759,6 +1003,7 @@ class HomePresenceFloorCard extends LitElement {
 
   setConfig(config) {
     this._config = { ...config };
+    this._filters = null; // re-read: stored choice of this user, else the card's defaults
     if (this._map) this._floorId = this._config.floor || this._floorId;
   }
 
@@ -775,6 +1020,8 @@ class HomePresenceFloorCard extends LitElement {
 
   updated(changed) {
     if (changed.has("hass") && this.hass && !this._map && !this._loading && !this._error) this._load();
+    if (this.hass && this.isConnected) this._subscribe();
+    if (!this._edit) this._watchSize();
     if (this._map && !this._edit) {
       // the view shows the background of the floor it shows
       const floor = this._map.floors[this._floorId];
@@ -820,11 +1067,111 @@ class HomePresenceFloorCard extends LitElement {
     return html`<ha-card>${this._edit ? this._renderEditor() : this._renderView()}</ha-card>`;
   }
 
+  // -------------------------------------------------------------------------------------------- live view
+  connectedCallback() {
+    super.connectedCallback();
+    if (this.hass) this._subscribe();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this._unsubscribe();
+    if (this._resize) this._resize.disconnect();
+    this._resize = null;
+  }
+
+  _subscribe() {
+    if (this._liveSub || !this.hass || !this.hass.connection) return;
+    this._liveSub = this.hass.connection
+      .subscribeMessage((msg) => (this._live = msg), { type: `${WS}/subscribe_live` })
+      .catch(() => {
+        this._liveSub = null;
+        return null;
+      });
+    this._loadAlarmo();
+  }
+
+  _unsubscribe() {
+    const sub = this._liveSub;
+    this._liveSub = null;
+    if (sub) sub.then((unsub) => unsub && unsub()).catch(() => {});
+  }
+
+  /** Alarmo's sensor set-up – read through its own WebSocket command, never from its storage file. */
+  async _loadAlarmo() {
+    const hasAlarmo = Object.values(this.hass.entities || {}).some((e) => e.platform === "alarmo");
+    if (!hasAlarmo) return;
+    try {
+      this._alarmo = await this.hass.callWS({ type: "alarmo/sensors" });
+    } catch (err) {
+      this._alarmo = null;
+    }
+  }
+
+  get _alarmPanel() {
+    const id =
+      (this._config && this._config.alarm_panel) ||
+      Object.values(this.hass.entities || {}).find(
+        (e) => e.platform === "alarmo" && e.entity_id.startsWith("alarm_control_panel."),
+      )?.entity_id;
+    return id ? this.hass.states[id] : null;
+  }
+
+  get _alarmColors() {
+    return { ...ALARM_COLORS, ...((this._config && this._config.alarm_colors) || {}) };
+  }
+
+  _filterKey() {
+    const user = (this.hass && this.hass.user && this.hass.user.id) || "user";
+    return `homepresence-floor-card:${user}:${(this._config && this._config.floor) || "any"}:filters`;
+  }
+
+  get _activeFilters() {
+    if (this._filters) return this._filters;
+    let stored = null;
+    try {
+      stored = JSON.parse(window.localStorage.getItem(this._filterKey()) || "null");
+    } catch (err) {
+      stored = null;
+    }
+    const base = (this._config && this._config.filters) || DEFAULT_FILTERS;
+    this._filters = Array.isArray(stored) ? stored.filter((f) => FILTERS.includes(f)) : [...base];
+    return this._filters;
+  }
+
+  _toggleFilter(f) {
+    const cur = this._activeFilters;
+    this._filters = cur.includes(f) ? cur.filter((x) => x !== f) : [...cur, f];
+    try {
+      window.localStorage.setItem(this._filterKey(), JSON.stringify(this._filters));
+    } catch (err) {
+      // private mode or full storage: the choice lasts until reload
+    }
+  }
+
+  _watchSize() {
+    const wrap = this.renderRoot && this.renderRoot.querySelector(".plan-wrap.view");
+    if (!wrap || wrap === this._watched) return;
+    if (this._resize) this._resize.disconnect();
+    this._watched = wrap;
+    if (typeof ResizeObserver === "undefined") {
+      this._wrapW = wrap.clientWidth;
+      return;
+    }
+    this._resize = new ResizeObserver((entries) => {
+      const w = Math.round(entries[0].contentRect.width);
+      if (w && w !== this._wrapW) this._wrapW = w;
+    });
+    this._resize.observe(wrap);
+  }
+
   _renderView() {
     const floor = this._map.floors[this._floorId];
     // without a fixed floor (sidebar page, or a card set up so) the floor can be picked here
     const floors = this._meta.floors.map((f) => f.floor_id);
     if (this._meta.areas.some((a) => a.floor_id === NO_FLOOR) || this._map.floors[NO_FLOOR]) floors.push(NO_FLOOR);
+    const filters = this._activeFilters;
+    const showOff = this._config.lights_off !== false && this.hass && this.hass.services?.homepresence?.lights_off_unoccupied;
     return html`
       <div class="head">
         ${this._config.floor || floors.length < 2
@@ -832,10 +1179,387 @@ class HomePresenceFloorCard extends LitElement {
           : html`<select class="title" aria-label=${this._t("floor")} @change=${(e) => (this._floorId = e.target.value)}>
               ${floors.map((f) => html`<option value=${f} ?selected=${f === this._floorId}>${this._floorName(f)}</option>`)}
             </select>`}
+        <span class="spacer"></span>
+        ${showOff
+          ? html`<button class="small lights-off" @click=${this._lightsOffPreview} ?disabled=${this._lightsOff?.busy}>
+              <ha-icon icon="mdi:lightbulb-group-off-outline"></ha-icon> ${this._t("lights_off")}
+            </button>`
+          : nothing}
         ${this._isAdmin ? html`<button class="small" @click=${this._startEdit}>${this._t("edit")}</button>` : nothing}
       </div>
+      <div class="chips" role="group">
+        ${FILTERS.map(
+          (f) => html`<button class="chip ${filters.includes(f) ? "on" : ""}" aria-pressed=${filters.includes(f)}
+            data-filter=${f} @click=${() => this._toggleFilter(f)}>${this._t(`v_${f === "light" ? "lights" : f}`)}</button>`,
+        )}
+      </div>
+      ${this._lightsOff && this._lightsOff.plan ? this._renderLightsOff() : nothing}
+      ${this._live && this._live.loaded === false && (filters.includes("persons") || filters.includes("devices"))
+        ? html`<div class="hint">${this._t("not_loaded")}</div>`
+        : nothing}
       ${floor ? this._renderPlan(floor, false) : html`<div class="msg">${this._t("no_plan")}</div>`}
+      ${floor ? this._renderAwayList(floor) : nothing}
+      ${filters.includes("alarm") ? this._renderLegend() : nothing}
+      ${this._personSel ? this._renderPerson() : nothing}
     `;
+  }
+
+  /** Everything the view puts on the plan, in plan metres: entity icons, persons, devices, lines. */
+  _viewModel(floor, vb, label) {
+    const hass = this.hass;
+    const filters = this._activeFilters;
+    const pxPerM = (this._wrapW || 600) / vb.w;
+    const exclude = parseExclude(this._config.exclude);
+    const planAreas = new Set(floor.areas.map((a) => a.area_id));
+    const alarmCfg = filters.includes("alarm") && this._alarmo ? this._alarmo : null;
+    const panel = alarmCfg ? this._alarmPanel : null;
+    const shown = (eid) => filters.includes(viewGroup(hass, eid)) || !!(alarmCfg && alarmCfg[eid]);
+    const live = this._live && this._live.loaded ? this._live : null;
+
+    // entities: pinned ones at their pin, the others in an even grid in their area
+    const items = [];
+    const perArea = {};
+    const lit = new Set();
+    for (const eid of viewEntities(hass, exclude)) {
+      const area = entityArea(hass, eid);
+      const st = hass.states[eid];
+      if (area && entityType(hass, eid) === "light" && st.state === "on") lit.add(area);
+      if (!shown(eid)) continue;
+      if (floor.pins[eid]) continue;
+      if (!area || !planAreas.has(area)) continue;
+      (perArea[area] = perArea[area] || []).push({ kind: "entity", eid });
+    }
+    for (const [eid, pin] of Object.entries(floor.pins)) {
+      if (hass.states[eid] && shown(eid) && !exclude.entities.includes(eid)) items.push({ kind: "entity", eid, ...pinPos(floor, pin), size: ICON_PX });
+    }
+    if (live && filters.includes("scanners")) {
+      for (const sc of live.scanners || []) {
+        if (planAreas.has(sc.area)) (perArea[sc.area] = perArea[sc.area] || []).push({ kind: "scanner", scanner: sc });
+      }
+    }
+    const roomBox = {};
+    for (const a of floor.areas) {
+      const r = largest(a.rects);
+      if (!r) continue;
+      roomBox[a.area_id] = r;
+      const list = (perArea[a.area_id] || []).sort((x, y) => {
+        const gx = x.kind === "scanner" ? "z" : viewGroup(hass, x.eid);
+        const gy = y.kind === "scanner" ? "z" : viewGroup(hass, y.eid);
+        const nx = x.kind === "scanner" ? x.scanner.name : entityName(hass, x.eid);
+        const ny = y.kind === "scanner" ? y.scanner.name : entityName(hass, y.eid);
+        return gx.localeCompare(gy) || nx.localeCompare(ny);
+      });
+      const band = Math.min(label * 1.6, r.h * 0.3);
+      const pad = Math.min(0.1, r.w * 0.05);
+      const g = gridLayout(list.length, { x: r.x + pad, y: r.y + band, w: r.w - 2 * pad, h: r.h - band - pad });
+      const size = Math.max(14, Math.min(ICON_PX, g.cell * pxPerM * 0.82));
+      list.forEach((it, i) => items.push({ ...it, ...g.points[i], size }));
+    }
+
+    // persons, guests and tracked devices
+    const zone = floor.virtual_zones.length ? largest(floor.virtual_zones[0].rects) : null;
+    const house = bbox(floor.outline) || bbox(floor.areas.flatMap((a) => a.rects.flatMap((r) => [[r.x, r.y], [r.x + r.w, r.y + r.h]])));
+    const centre = house ? { x: house.x + house.w / 2, y: house.y + house.h / 2 } : { x: vb.w / 2, y: vb.h / 2 };
+    const zc = zone ? { x: zone.x + zone.w / 2, y: zone.y + zone.h / 2 } : null;
+    const persons = [];
+    const devices = [];
+    const away = [];
+    const atRoom = {};
+    const atHome = [];
+    const showP = filters.includes("persons");
+    const showD = filters.includes("devices");
+    if (live) {
+      const sorted = [...live.persons].sort((a, b) => a.id.localeCompare(b.id));
+      for (const p of showP ? sorted : []) {
+        if (p.state === "room" && roomBox[p.area]) (atRoom[p.area] = atRoom[p.area] || []).push({ kind: "person", p });
+        else if (p.state === "room" || p.state === "home") atHome.push({ kind: "person", p });
+        else if (p.state === "leaving" && zc && house) persons.push({ p, ...edgeToward(house, zc), edge: true, size: AVATAR_PX });
+        else if (p.state === "arriving" && zone) persons.push({ p, ...edgeToward(zone, centre), edge: true, size: AVATAR_PX });
+        else away.push({ kind: "person", p });
+      }
+      if (showP && live.guests && live.guests.count > 0) atHome.push({ kind: "guests", n: live.guests.count });
+      const devs = [...(live.devices || [])].sort((a, b) => a.id.localeCompare(b.id));
+      for (const d of showD ? devs : []) {
+        if (d.state === "home" && roomBox[d.area]) (atRoom[d.area] = atRoom[d.area] || []).push({ kind: "device", d });
+        else if (d.state === "home") atHome.push({ kind: "device", d });
+        else away.push({ kind: "device", d });
+      }
+    }
+    const avatarM = AVATAR_PX / pxPerM;
+    const place = (list, c) => {
+      const ps = list.filter((x) => x.kind !== "device");
+      const ds = list.filter((x) => x.kind === "device");
+      fan(c, ps.length, avatarM * 1.05).forEach((pt, i) => push(ps[i], pt, AVATAR_PX));
+      const dy = ps.length ? avatarM * (ps.length > 1 ? 1.25 : 0.85) : 0;
+      const step = (DEVICE_PX * 1.2) / pxPerM;
+      ds.forEach((x, i) => push(x, { x: c.x + (i - (ds.length - 1) / 2) * step, y: c.y + dy }, DEVICE_PX));
+    };
+    const push = (x, pt, size) => {
+      if (x.kind === "device") devices.push({ d: x.d, ...pt, size });
+      else if (x.kind === "guests") persons.push({ guests: x.n, ...pt, size });
+      else persons.push({ p: x.p, ...pt, size });
+    };
+    for (const [area, list] of Object.entries(atRoom)) {
+      const r = roomBox[area];
+      place(list, { x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    }
+    if (atHome.length) place(atHome, centre);
+    const showZone = !!zone && (showP || showD);
+    if (zone && away.length) {
+      const band = Math.min(label * 1.6, zone.h * 0.3);
+      const g = gridLayout(away.length, { x: zone.x, y: zone.y + band, w: zone.w, h: zone.h - band });
+      const px = Math.max(16, Math.min(AVATAR_PX, g.cell * pxPerM * 0.7));
+      away.forEach((x, i) => push(x, g.points[i], x.kind === "device" ? Math.min(px, DEVICE_PX + 4) : px));
+    }
+    for (const p of persons) p.away = !!p.p && !["room", "home"].includes(p.p.state);
+    for (const d of devices) d.away = d.d.state !== "home";
+
+    // a thin line from a device to its person (both on the plan)
+    const lines = [];
+    if (this._config.device_lines !== false) {
+      for (const d of devices) {
+        const owner = persons.find((p) => p.p && p.p.id === d.d.person);
+        if (owner && Math.hypot(owner.x - d.x, owner.y - d.y) > 0.01) lines.push({ a: owner, b: d });
+      }
+    }
+    const occupied = new Set(live ? Object.entries(live.areas).filter(([, a]) => a.occupied).map(([id]) => id) : []);
+    const mode = this._config.area_colors || "both";
+    return {
+      items,
+      persons,
+      devices,
+      lines,
+      showZone,
+      noZoneAway: !zone ? away : [],
+      alarmCfg,
+      panel,
+      room: (aid) =>
+        `${(mode === "both" || mode === "lights") && lit.has(aid) ? "lit" : ""} ${
+          (mode === "both" || mode === "presence") && occupied.has(aid) ? "occupied" : ""
+        }`,
+    };
+  }
+
+  /** The HTML layer of the view: entity icons, persons, devices, the alarm panel tile. */
+  _renderLayer(m, vb) {
+    const pos = (x, y) => `left:${((x - vb.x) / vb.w) * 100}%;top:${((y - vb.y) / vb.h) * 100}%`;
+    const colors = this._alarmColors;
+    const panel = m.panel;
+    return html`<div class="pins">
+        ${m.items.map((it) => {
+          if (it.kind === "scanner") {
+            return html`<div class="pin item scanner" style="${pos(it.x, it.y)};--s:${it.size}px" title=${it.scanner.name}>
+              <ha-icon icon="mdi:bluetooth"></ha-icon>
+            </div>`;
+          }
+          const st = this.hass.states[it.eid];
+          const color = stateColor(st);
+          const alarm = m.alarmCfg ? alarmStatus(m.alarmCfg[it.eid], panel, st) : null;
+          const cls = alarm
+            ? `alarm ${alarm.monitored ? "mon" : "idle"} ${alarm.bypassed ? "bypassed" : ""} ${alarm.alert ? "alert" : ""}`
+            : "";
+          return html`<div
+            class="pin item ${color ? "on" : ""} ${cls} ${st && st.state === "unavailable" ? "unavail" : ""}"
+            style="${pos(it.x, it.y)};--s:${it.size}px;${color ? `--c:${color}` : ""}${alarm && !alarm.bypassed ? `;--ring:${ringGradient(alarm.modes, colors)}` : ""}"
+            data-eid=${it.eid}
+            title=${`${entityName(this.hass, it.eid)}: ${st ? st.state : "?"}`}
+            @pointerdown=${(e) => this._itemDown(e, it.eid)}
+            @pointerup=${(e) => this._itemUp(e, it.eid)}
+            @pointerleave=${this._itemCancel}
+            @contextmenu=${(e) => e.preventDefault()}
+          >
+            ${alarm ? html`<span class="ring"></span>` : nothing}
+            ${st ? html`<ha-state-icon .hass=${this.hass} .stateObj=${st}></ha-state-icon>` : html`<span>?</span>`}
+          </div>`;
+        })}
+        ${m.devices.map(
+          (d) => html`<div class="pin device ${d.away ? "away" : ""} ${d.d.state === "unknown" ? "unknown" : ""}"
+            style="${pos(d.x, d.y)};--s:${d.size}px" data-device=${d.d.id}
+            title=${`${d.d.name}${d.d.zone ? ` – ${d.d.zone}` : ""}`}>
+            <ha-icon icon=${DEVICE_ICONS[d.d.kind] || DEVICE_ICONS.phone}></ha-icon>
+            ${d.d.state === "unknown" ? html`<span class="under">${this._t("unknown")}</span>` : nothing}
+          </div>`,
+        )}
+        ${m.persons.map((p) =>
+          p.guests
+            ? html`<div class="avatar guests" style="${pos(p.x, p.y)};--s:${p.size}px" title=${this._t("guests", { n: p.guests })}>
+                +${p.guests}
+              </div>`
+            : html`<div
+                class="avatar ${p.away ? "away" : ""} ${p.edge ? "edge" : ""} state-${p.p.state}"
+                style="${pos(p.x, p.y)};--s:${p.size}px"
+                data-person=${p.p.id}
+                title=${p.p.name}
+                @click=${() => (this._personSel = p.p.id)}
+              >
+                ${p.p.picture ? html`<img src=${p.p.picture} alt="" />` : html`<span>${initials(p.p.name)}</span>`}
+                ${p.away || p.edge
+                  ? html`<span class="under">${p.p.zone || this._t(p.p.state === "away" ? "away_state" : p.p.state)}</span>`
+                  : nothing}
+              </div>`,
+        )}
+      </div>
+      ${panel
+        ? html`<button class="alarm-tile state-${panel.state}" @click=${() => this._moreInfo(panel.entity_id)}
+            title=${entityName(this.hass, panel.entity_id)}>
+            <ha-state-icon .hass=${this.hass} .stateObj=${panel}></ha-state-icon>
+            <span>${panel.state === "disarmed" ? this._t("alarm_disarmed") : panel.state.replace(/^armed_/, "").replace("_", " ")}</span>
+          </button>`
+        : nothing}`;
+  }
+
+  /** Without an away zone in the plan: who is away as a row under it. */
+  _renderAwayList(floor) {
+    if (floor.virtual_zones.length || !this._live || !this._live.loaded || !this._activeFilters.includes("persons")) return nothing;
+    const away = this._live.persons.filter((p) => !["room", "home"].includes(p.state));
+    if (!away.length) return nothing;
+    return html`<div class="away-row">
+      ${away.map(
+        (p) => html`<button class="chip person-chip" data-person=${p.id} @click=${() => (this._personSel = p.id)}>
+          ${p.name}: ${p.zone || this._t(p.state === "away" ? "away_state" : p.state)}
+        </button>`,
+      )}
+    </div>`;
+  }
+
+  _renderLegend() {
+    if (!this._alarmo) return nothing;
+    const used = new Set();
+    for (const cfg of Object.values(this._alarmo)) {
+      for (const m of cfg.modes || []) used.add(m.replace(/^armed_/, ""));
+      if (cfg.always_on) used.add("always_on");
+    }
+    if (!used.size) return nothing;
+    const colors = this._alarmColors;
+    return html`<div class="legend">
+      ${[...used].map((m) => html`<span><i style="background:${colors[m] || "#888"}"></i>${this._t(`m_${m}`)}</span>`)}
+    </div>`;
+  }
+
+  _renderPerson() {
+    const p = this._live && this._live.loaded && this._live.persons.find((x) => x.id === this._personSel);
+    if (!p) return nothing;
+    const devices = (this._live.devices || []).filter((d) => d.person === p.id);
+    const where = p.state === "room" ? this._areaName(p.area) : p.zone || this._t(p.state === "away" ? "away_state" : p.state);
+    return html`<div class="popup" role="dialog" aria-label=${p.name}>
+      <div class="popup-head"><b>${p.name}</b> – ${where}</div>
+      <div>${p.reason}</div>
+      <div>${this._t("probability")}: ${p.probability == null ? "–" : `${p.probability} %`} · ${this._t("confidence")}: ${p.confidence}</div>
+      ${p.room_source
+        ? html`<div>Room: ${p.room_source}${p.room_confidence != null ? ` (${Math.round(p.room_confidence * 100)} %)` : ""}</div>`
+        : nothing}
+      ${p.sources && p.sources.length ? html`<div>${this._t("sources")}: ${p.sources.join(", ")}</div>` : nothing}
+      ${devices.length
+        ? html`<div>${this._t("devices")}:
+            ${devices.map(
+              (d) => html`<span class="tag">${d.name}: ${d.state === "home" ? (d.area ? this._areaName(d.area) : this._t("home")) : d.zone || this._t(d.state === "away" ? "away_state" : d.state)}</span> `,
+            )}</div>`
+        : nothing}
+      <div class="toolbar actions">
+        ${p.entity_id ? html`<button class="small" @click=${() => this._moreInfo(p.entity_id)}>${this._t("more_info")}</button>` : nothing}
+        <button class="small" @click=${() => (this._personSel = null)}>${this._t("close")}</button>
+      </div>
+    </div>`;
+  }
+
+  _moreInfo(entityId) {
+    this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
+  }
+
+  _toast(message) {
+    this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true }));
+  }
+
+  _itemDown(ev, eid) {
+    ev.preventDefault();
+    this._itemCancel();
+    this._press = { eid, long: false, timer: window.setTimeout(() => {
+      if (this._press && this._press.eid === eid) {
+        this._press.long = true;
+        this._moreInfo(eid);
+      }
+    }, LONG_PRESS_MS) };
+  }
+
+  _itemUp(ev, eid) {
+    const press = this._press;
+    this._itemCancel();
+    if (!press || press.eid !== eid || press.long) return;
+    const domain = eid.split(".")[0];
+    if (TOGGLE_DOMAINS.includes(domain)) this.hass.callService(domain, "toggle", { entity_id: eid });
+    else this._moreInfo(eid);
+  }
+
+  _itemCancel() {
+    if (this._press) window.clearTimeout(this._press.timer);
+    this._press = null;
+  }
+
+  _lightsOffParams() {
+    const params = {};
+    if (this._floorId && this._floorId !== NO_FLOOR) params.floor_id = this._floorId;
+    const cfg = this._config.lights_off_options || {};
+    for (const k of ["exclude_areas", "exclude_labels", "grace_minutes", "include_outdoor"]) if (cfg[k] != null) params[k] = cfg[k];
+    return params;
+  }
+
+  async _callLightsOff(dryRun) {
+    const res = await this.hass.callWS({
+      type: "call_service",
+      domain: "homepresence",
+      service: "lights_off_unoccupied",
+      service_data: { ...this._lightsOffParams(), dry_run: dryRun },
+      return_response: true,
+    });
+    return res.response;
+  }
+
+  async _lightsOffPreview() {
+    this._lightsOff = { busy: true };
+    try {
+      this._lightsOff = { plan: await this._callLightsOff(true) };
+    } catch (err) {
+      this._lightsOff = null;
+      this._toast((err && err.message) || String(err));
+    }
+  }
+
+  async _lightsOffGo() {
+    this._lightsOff = { ...this._lightsOff, busy: true };
+    try {
+      const res = await this._callLightsOff(false);
+      this._toast(this._t("lights_off_done", { n: res.count }));
+    } catch (err) {
+      this._toast((err && err.message) || String(err));
+    }
+    this._lightsOff = null;
+  }
+
+  _renderLightsOff() {
+    const plan = this._lightsOff.plan;
+    return html`<div class="popup lights-off-panel" role="dialog" aria-label=${this._t("lights_off_title")}>
+      <div class="popup-head"><b>${this._t("lights_off_title")}</b></div>
+      ${plan.count
+        ? html`<div>${this._t("lights_off_will")}</div>
+            <ul class="plain">
+              ${plan.off.map(
+                (a) => html`<li><b>${this._areaName(a.area_id)}</b>: ${a.lights.map((e) => entityName(this.hass, e)).join(", ")}</li>`,
+              )}
+            </ul>`
+        : html`<div>${this._t("lights_off_none")}</div>`}
+      ${plan.skipped.length
+        ? html`<div class="hint">${this._t("lights_off_stay")}
+            ${plan.skipped.map((s) => `${this._areaName(s.area_id)} (${this._t(`r_${s.reason}`)})`).join(" · ")}</div>`
+        : nothing}
+      <div class="toolbar actions">
+        <button class="small" @click=${() => (this._lightsOff = null)}>${this._t("cancel")}</button>
+        ${plan.count
+          ? html`<button class="small primary confirm" ?disabled=${this._lightsOff.busy} @click=${this._lightsOffGo}>
+              ${this._t("lights_off_go", { n: plan.count })}
+            </button>`
+          : nothing}
+      </div>
+    </div>`;
   }
 
   _renderPlan(floor, editing) {
@@ -848,9 +1572,10 @@ class HomePresenceFloorCard extends LitElement {
     const bg = floor.background;
     const sel = this._sel;
     const label = Math.max(0.3, Math.min(0.5, Math.max(w, h) / 40));
+    const m = editing || !this.hass ? null : this._viewModel(floor, vb, label);
     return html`
       <div
-        class="plan-wrap ${editing ? "editing" : ""}"
+        class="plan-wrap ${editing ? "editing" : "view"}"
         style="aspect-ratio: ${vb.w} / ${vb.h}; width: min(100%, calc(75vh * ${vb.w / vb.h}));"
         tabindex=${editing ? 0 : -1}
         @pointerdown=${editing ? this._down : null}
@@ -878,14 +1603,14 @@ class HomePresenceFloorCard extends LitElement {
         ${floor.outline.length >= 2
           ? svg`<polygon class="outline" points=${floor.outline.map((p) => p.join(",")).join(" ")} />`
           : nothing}
-        ${floor.virtual_zones.map((z, gi) =>
+        ${(m ? (m.showZone ? floor.virtual_zones.slice(0, 1) : []) : floor.virtual_zones).map((z, gi) =>
           z.rects.map(
             (r, ri) => svg`<rect class="zone ${sel && sel.group === "zone" && sel.gi === gi && sel.ri === ri ? "sel" : ""}"
               x=${r.x} y=${r.y} width=${r.w} height=${r.h} data-kind="rect" data-group="zone" data-gi=${gi} data-ri=${ri} />`,
           ),
         )}
         ${floor.areas.map(
-          (a, gi) => svg`<g class="room ${a.outdoor ? "outdoor" : ""}">
+          (a, gi) => svg`<g class="room ${a.outdoor ? "outdoor" : ""} ${m ? m.room(a.area_id) : ""}">
             <g class="room-fill">
               ${a.rects.map(
                 (r, ri) => svg`<rect x=${r.x} y=${r.y} width=${r.w} height=${r.h}
@@ -903,16 +1628,21 @@ class HomePresenceFloorCard extends LitElement {
           : nothing}
         ${floor.areas.map((a) => {
           const r = largest(a.rects);
-          return svg`<text class="label" x=${r.x + r.w / 2} y=${r.y + r.h / 2} font-size=${label}>${this._areaName(a.area_id)}</text>`;
+          // the view keeps the middle of a room for its icons and persons: the name goes to the top
+          const y = m ? r.y + Math.min(label * 0.85, r.h * 0.15) : r.y + r.h / 2;
+          const size = m ? Math.min(label, r.h * 0.2) : label;
+          return svg`<text class="label" x=${r.x + r.w / 2} y=${y} font-size=${size}>${this._areaName(a.area_id)}</text>`;
         })}
-        ${floor.virtual_zones.map((z) => {
+        ${(m ? (m.showZone ? floor.virtual_zones.slice(0, 1) : []) : floor.virtual_zones).map((z) => {
           const r = largest(z.rects);
-          return svg`<text class="label zone-label" x=${r.x + r.w / 2} y=${r.y + r.h / 2} font-size=${label}>${this._t("away")}</text>`;
+          const y = m ? r.y + Math.min(label * 0.85, r.h * 0.15) : r.y + r.h / 2;
+          return svg`<text class="label zone-label" x=${r.x + r.w / 2} y=${y} font-size=${label}>${this._t("away")}</text>`;
         })}
-        ${this._renderOpenings(floor)}
+        ${!m || this._activeFilters.includes("opening") ? this._renderOpenings(floor) : nothing}
+        ${m ? m.lines.map((l) => svg`<line class="device-line" x1=${l.a.x} y1=${l.a.y} x2=${l.b.x} y2=${l.b.y} />`) : nothing}
         ${editing ? this._renderEditOverlay(floor, label) : nothing}
       </svg>
-      ${this._renderPins(floor, vb, editing)}
+      ${m ? this._renderLayer(m, vb) : this._renderPins(floor, vb, editing)}
       </div>
     `;
   }
@@ -2054,6 +2784,248 @@ class HomePresenceFloorCard extends LitElement {
     .pin.ghost {
       opacity: 0.6;
       box-shadow: 0 0 0 2px dashed var(--accent-color, #ff9800);
+    }
+    .pin.item,
+    .pin.device,
+    .pin.scanner,
+    .avatar {
+      width: var(--s, 26px);
+      height: var(--s, 26px);
+      --mdc-icon-size: calc(var(--s, 26px) * 0.66);
+      transform: translate(-50%, -50%);
+      transition:
+        left 0.8s ease,
+        top 0.8s ease,
+        opacity 0.3s;
+    }
+    .pin.item {
+      pointer-events: auto;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .pin.item.on {
+      color: var(--c);
+      box-shadow:
+        0 0 0 1px var(--c),
+        0 0 6px var(--c);
+    }
+    .pin.item.unavail {
+      opacity: 0.5;
+    }
+    .pin.scanner {
+      color: var(--secondary-text-color, #888);
+      opacity: 0.8;
+    }
+    .pin .ring {
+      position: absolute;
+      inset: -4px;
+      border-radius: 50%;
+      background: var(--ring);
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+    }
+    .pin.alarm.idle .ring {
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1.5px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1.5px));
+      opacity: 0.55;
+    }
+    .pin.alarm.bypassed .ring {
+      background: none;
+      border: 2px dashed var(--secondary-text-color, #888);
+      -webkit-mask: none;
+      mask: none;
+      box-sizing: border-box;
+    }
+    .pin.alarm.alert {
+      color: var(--error-color, #db4437);
+      animation: hp-pulse 1s ease-in-out infinite;
+    }
+    .pin.alarm.alert .ring {
+      background: var(--error-color, #db4437);
+    }
+    @keyframes hp-pulse {
+      50% {
+        box-shadow: 0 0 0 6px rgba(219, 68, 55, 0.35);
+      }
+    }
+    .pin.device {
+      color: var(--primary-color, #03a9f4);
+      z-index: 1;
+    }
+    .pin.device.away {
+      color: var(--secondary-text-color, #888);
+    }
+    .pin.device.unknown {
+      opacity: 0.45;
+      filter: grayscale(1);
+    }
+    .avatar {
+      position: absolute;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      background: var(--primary-color, #03a9f4);
+      color: var(--text-primary-color, #fff);
+      font-size: calc(var(--s) * 0.38);
+      font-weight: 600;
+      box-shadow:
+        0 0 0 2px var(--card-background-color, #fff),
+        0 1px 4px rgba(0, 0, 0, 0.3);
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    .avatar img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    .avatar.away {
+      filter: grayscale(0.6);
+      opacity: 0.85;
+    }
+    .avatar.state-unknown {
+      filter: grayscale(1);
+      opacity: 0.5;
+    }
+    .avatar.edge {
+      box-shadow:
+        0 0 0 2px var(--warning-color, #ff9800),
+        0 1px 4px rgba(0, 0, 0, 0.3);
+    }
+    .avatar.guests {
+      background: var(--accent-color, #ff9800);
+      pointer-events: none;
+    }
+    .under {
+      position: absolute;
+      top: 100%;
+      left: 50%;
+      transform: translateX(-50%);
+      margin-top: 2px;
+      font-size: 10px;
+      font-weight: 400;
+      line-height: 1.1;
+      white-space: nowrap;
+      color: var(--secondary-text-color, #666);
+      background: var(--card-background-color, #fff);
+      border-radius: 4px;
+      padding: 0 3px;
+    }
+    .device-line {
+      stroke: var(--primary-color, #03a9f4);
+      stroke-width: 0.03;
+      stroke-dasharray: 0.08 0.06;
+      opacity: 0.6;
+      pointer-events: none;
+    }
+    .room.lit .room-fill {
+      fill: var(--state-light-active-color, #ffc107);
+      opacity: 0.3;
+    }
+    .room.occupied .room-edge {
+      stroke-width: 0.12;
+    }
+    .room.occupied:not(.lit) .room-fill {
+      opacity: 0.25;
+    }
+    .view .room-fill rect,
+    .view .zone {
+      transition:
+        fill 0.4s,
+        opacity 0.4s;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin: 0 0 8px;
+    }
+    .chip {
+      padding: 2px 10px;
+      border-radius: 14px;
+      font-size: 0.82em;
+      color: var(--secondary-text-color, #666);
+    }
+    .chip.on {
+      background: var(--primary-color, #03a9f4);
+      border-color: var(--primary-color, #03a9f4);
+      color: var(--text-primary-color, #fff);
+    }
+    .head .spacer {
+      flex: 1;
+    }
+    .head button {
+      margin-left: 6px;
+    }
+    .lights-off {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      --mdc-icon-size: 18px;
+    }
+    .popup {
+      margin: 8px 0;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--divider-color, #ccc);
+      background: var(--secondary-background-color, #f5f5f5);
+      font-size: 0.92em;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .popup-head {
+      font-size: 1.05em;
+    }
+    ul.plain {
+      margin: 0;
+      padding-left: 18px;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.8em;
+      color: var(--secondary-text-color, #666);
+      margin-top: 6px;
+    }
+    .legend i {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 4px;
+      vertical-align: -1px;
+    }
+    .alarm-tile {
+      position: absolute;
+      bottom: 4px;
+      right: 4px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      font-size: 0.8em;
+      --mdc-icon-size: 18px;
+      border-radius: 14px;
+      opacity: 0.92;
+    }
+    .alarm-tile[class*="state-armed"] {
+      color: var(--error-color, #db4437);
+      border-color: var(--error-color, #db4437);
+    }
+    .alarm-tile.state-triggered {
+      background: var(--error-color, #db4437);
+      color: #fff;
+    }
+    .away-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 6px;
     }
     .opening {
       stroke: var(--primary-text-color, #222);

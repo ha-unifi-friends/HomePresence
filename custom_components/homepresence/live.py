@@ -95,6 +95,15 @@ def _device(hass: HomeAssistant, setup: Setup, person: str, g: dict[str, Any]) -
     }
 
 
+def scanners(hass: HomeAssistant, setup: Setup) -> list[dict[str, Any]]:
+    """Bluetooth scanners with an area (for the "BT scanners" layer)."""
+    titles = {(e.unique_id or "").upper(): e.title for e in hass.config_entries.async_entries("bluetooth")}
+    return [
+        {"address": addr, "area": area, "name": titles.get(addr) or addr}
+        for addr, area in sorted(setup.scanner_areas.items())
+    ]
+
+
 def payload(hass: HomeAssistant, coordinator: Any) -> dict[str, Any]:
     """Everything the card shows besides entity states. `coordinator` None or failed: loaded False."""
     if coordinator is None or not coordinator.last_update_success or coordinator.data is None:
@@ -134,4 +143,5 @@ def payload(hass: HomeAssistant, coordinator: Any) -> dict[str, Any]:
         },
         "house": result.house.state,
         "devices": tracked_devices(hass, setup),
+        "scanners": scanners(hass, setup),
     }
