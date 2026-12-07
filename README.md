@@ -126,7 +126,8 @@ The integration brings its own page and card – nothing extra to install. Admin
    *Scale*: draw a line along something you know (a wall of a room) and enter its real length – the whole plan is
    resized.
 2. **Background:** upload an image of your old plan (PNG, JPEG, WebP or SVG; stored in `.storage/homepresence_plans`
-   and shown only to logged-in users) or use a file from `/local/…`, then trace it and fix the size with *Scale*.
+   and shown only to logged-in users) or use a file from `/local/…`, turn it with *Rotate 90°* if it lies on its side,
+   then trace it and fix the size with *Scale*.
 3. **Import an SVG plan:** an SVG in the HomePresence format brings the outer wall, the rooms and the scale; rooms named
    like your areas are assigned automatically. *Download the example SVG* in the editor – it describes the format for
    an AI assistant: give it the example, your old plan and the list of your area names, and import its result.

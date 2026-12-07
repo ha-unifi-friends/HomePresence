@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.0-beta.7
+- Background image: Rotate 90° turns it a quarter clockwise around its middle (0, 90, 180, 270°) – for scans or photos of a plan that lie on their side.
+
 ## 0.4.0-beta.6
 - Outer wall: a corner snaps to a right angle – it lines up with the neighbouring corners while drawing and dragging (within 0.35 m, or when the wall is less than 5° off straight).
 - Rooms reach to the middle of their inner walls: two neighbouring rooms share one thick wall line (as thick as Inner walls) instead of two thin edges with a gap.

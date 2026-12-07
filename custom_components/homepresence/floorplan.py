@@ -6,7 +6,8 @@ Later phases add BLE samples and estimated scanner positions to the same store.
 ```
 {"version": 1,
  "floors": {"<floor_id>": {"outline": [[x, y], …],
-                           "background": {"url": "/local/…" | null, "x": 0, "y": 0, "scale": 1.0, "opacity": 0.4},
+                           "background": {"url": "/local/…" | null, "x": 0, "y": 0, "scale": 1.0, "opacity": 0.4,
+                                          "rotation": 0},
                            "areas": [{"area_id": "…", "outdoor": false, "rects": [{"x", "y", "w", "h"}]}],
                            "virtual_zones": [{"type": "away", "rects": [{"x", "y", "w", "h"}]}],
                            "pins": {"<entity_id>": {"x", "y"[, "wall", "offset", "angle"]}},
@@ -14,7 +15,8 @@ Later phases add BLE samples and estimated scanner positions to the same store.
  "scanners": {}, "samples": []}
 ```
 
-`background.scale` = metres per 100 image pixels (1.0: a 1000 px wide image is 10 m wide).
+`background.scale` = metres per 100 image pixels (1.0: a 1000 px wide image is 10 m wide); `background.rotation` =
+0 · 90 · 180 · 270 degrees clockwise, `x`/`y` = top left corner of the turned image.
 
 A pin may sit on a wall (windows, doors, locks): `wall` names the edge – `outline:<i>` (from corner i to the next) or
 `area:<area_id>:<rect index>:<n|e|s|w>` – `offset` is the distance from the edge's start in metres and `angle` its
@@ -85,6 +87,7 @@ BACKGROUND = vol.Schema(
         vol.Optional("y", default=0.0): _metres,
         vol.Optional("scale", default=1.0): vol.All(vol.Coerce(float), vol.Range(min=0.001, max=1000)),
         vol.Optional("opacity", default=0.4): vol.All(vol.Coerce(float), vol.Range(min=0, max=1)),
+        vol.Optional("rotation", default=0): vol.All(vol.Coerce(int), vol.In([0, 90, 180, 270])),
     }
 )
 AREA = vol.Schema(

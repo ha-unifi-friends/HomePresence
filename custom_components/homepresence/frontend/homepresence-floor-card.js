@@ -91,6 +91,7 @@ const TEXT = {
     approx: "not rectangular – imported as its bounding box",
     bg_scale: "m per 100 px",
     bg_opacity: "Opacity",
+    rotate: "Rotate 90°",
     away: "Away",
     unsaved: "unsaved",
     drawn: "drawn",
@@ -237,6 +238,7 @@ const TEXT = {
     approx: "nicht rechteckig – als umgebendes Rechteck übernommen",
     bg_scale: "m pro 100 px",
     bg_opacity: "Deckkraft",
+    rotate: "90° drehen",
     away: "Weg",
     unsaved: "nicht gespeichert",
     drawn: "gezeichnet",
@@ -319,7 +321,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const emptyFloor = () => ({
   outline: [],
-  background: { url: null, x: 0, y: 0, scale: 1, opacity: 0.4 },
+  background: { url: null, x: 0, y: 0, scale: 1, opacity: 0.4, rotation: 0 },
   areas: [],
   virtual_zones: [],
   pins: {},
@@ -416,6 +418,17 @@ function rectsOf(floor) {
   return out;
 }
 
+/** The background image on the plan: its size unturned (w, h), the turned box and the SVG transform. */
+function bgPlace(bg, bgSize) {
+  const w = (bgSize.w * bg.scale) / 100;
+  const h = (bgSize.h * bg.scale) / 100;
+  const rot = bg.rotation || 0;
+  const turned = rot === 90 || rot === 270;
+  const box = { x: bg.x, y: bg.y, w: turned ? h : w, h: turned ? w : h };
+  const shift = { 0: [0, 0], 90: [h, 0], 180: [w, h], 270: [0, w] }[rot] || [0, 0];
+  return { w, h, box, transform: `translate(${bg.x + shift[0]} ${bg.y + shift[1]}) rotate(${rot})` };
+}
+
 function extentOf(floor, bgSize) {
   let w = 0;
   let h = 0;
@@ -429,8 +442,9 @@ function extentOf(floor, bgSize) {
   }
   const bg = floor.background;
   if (bg && bg.url && bgSize) {
-    w = Math.max(w, bg.x + (bgSize.w * bg.scale) / 100);
-    h = Math.max(h, bg.y + (bgSize.h * bg.scale) / 100);
+    const { box } = bgPlace(bg, bgSize);
+    w = Math.max(w, box.x + box.w);
+    h = Math.max(h, box.y + box.h);
   }
   return { w, h };
 }
@@ -1769,8 +1783,11 @@ class HomePresenceFloorCard extends LitElement {
             <rect x="0" y="0" width=${w} height=${h} fill="url(#hp-grid-m)" />`
           : nothing}
         ${bg && bg.url && this._bgSize && this._bgHref
-          ? svg`<image href=${this._bgHref || ""} x=${bg.x} y=${bg.y} width=${(this._bgSize.w * bg.scale) / 100}
-              height=${(this._bgSize.h * bg.scale) / 100} opacity=${bg.opacity} preserveAspectRatio="none" />`
+          ? (() => {
+              const pl = bgPlace(bg, this._bgSize);
+              return svg`<image href=${this._bgHref || ""} x="0" y="0" width=${pl.w} height=${pl.h}
+                transform=${pl.transform} opacity=${bg.opacity} preserveAspectRatio="none" />`;
+            })()
           : nothing}
         ${floor.outline.length >= 2
           ? svg`<polygon class="outline" points=${floor.outline.map((p) => p.join(",")).join(" ")} />`
@@ -2010,7 +2027,10 @@ class HomePresenceFloorCard extends LitElement {
             <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" ?disabled=${this._busy}
               @change=${this._uploadBg} />
           </label>
-          ${bg.url ? html`<button class="small danger" @click=${() => this._setBg("url", "")}>${this._t("remove")}</button>` : nothing}
+          ${bg.url
+            ? html`<button class="small rotate-bg" @click=${this._rotateBg}>${this._t("rotate")} (${bg.rotation || 0}°)</button>
+                <button class="small danger" @click=${() => this._setBg("url", "")}>${this._t("remove")}</button>`
+            : nothing}
         </div>
         <label class="wide">${this._t("bg_url")}
           <input type="text" .value=${bg.url || ""} placeholder="/local/plan.png" @change=${(e) => this._setBg("url", e.target.value)} />
@@ -2465,7 +2485,7 @@ class HomePresenceFloorCard extends LitElement {
         const b = plan.background;
         const sized = sizedSvg(imp.text, b.w, b.h);
         const url = await this._upload(new Blob([sized], { type: "image/svg+xml" }), "plan.svg");
-        d.background = { url, x: b.x, y: b.y, scale: b.scale, opacity: d.background.opacity || 0.4 };
+        d.background = { url, x: b.x, y: b.y, scale: b.scale, opacity: d.background.opacity || 0.4, rotation: 0 };
       }
       this._draft = d;
       this._sel = null;
@@ -2532,6 +2552,18 @@ class HomePresenceFloorCard extends LitElement {
             </div>`
         : nothing}
     </details>`;
+  }
+
+  /** Turn the background a quarter clockwise around its middle. */
+  _rotateBg() {
+    const bg = this._draft.background;
+    if (this._bgSize) {
+      const { box } = bgPlace(bg, this._bgSize);
+      bg.x = r2(bg.x + (box.w - box.h) / 2);
+      bg.y = r2(bg.y + (box.h - box.w) / 2);
+    }
+    bg.rotation = ((bg.rotation || 0) + 90) % 360;
+    this._changed();
   }
 
   _setBg(key, value) {

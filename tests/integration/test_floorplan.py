@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+import voluptuous as vol
 from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
@@ -54,7 +56,10 @@ def test_valid_floor_defaults_rounding_and_merge():
             ]
         }
     )
-    assert f["background"] == {"url": None, "x": 0.0, "y": 0.0, "scale": 1.0, "opacity": 0.4}
+    assert f["background"] == {"url": None, "x": 0.0, "y": 0.0, "scale": 1.0, "opacity": 0.4, "rotation": 0}
+    assert valid_floor({"background": {"rotation": "90"}})["background"]["rotation"] == 90
+    with pytest.raises(vol.Invalid):
+        valid_floor({"background": {"rotation": 45}})  # quarter turns only
     assert f["outline"] == [] and f["virtual_zones"] == [] and f["pins"] == {}
     assert f["room_gap"] == 0.15  # inner walls: default, plans from before keep working
     assert valid_floor({"room_gap": "0.123"})["room_gap"] == 0.12
