@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0-beta.6
+- Outer wall: a corner snaps to a right angle – it lines up with the neighbouring corners while drawing and dragging (within 0.35 m, or when the wall is less than 5° off straight).
+- Rooms reach to the middle of their inner walls: two neighbouring rooms share one thick wall line (as thick as Inner walls) instead of two thin edges with a gap.
+
 ## 0.4.0-beta.5
 - Floor plan view: every device of an area appears in its room in an even grid (pinned ones at their pin), coloured by state (a light in its colour, open windows highlighted). Tap toggles lights, switches, fans and helpers; other devices and a long press open their details – locks, covers and alarms are never switched from the plan.
 - Rooms turn yellow while a light is on and get a stronger outline while somebody is there.

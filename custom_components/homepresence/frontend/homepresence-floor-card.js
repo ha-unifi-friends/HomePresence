@@ -1741,6 +1741,7 @@ class HomePresenceFloorCard extends LitElement {
     const bg = floor.background;
     const sel = this._sel;
     const label = Math.max(0.3, Math.min(0.5, Math.max(w, h) / 40));
+    const wall = Math.max(0.05, floor.room_gap == null ? DEFAULT_GAP : floor.room_gap);
     const calib = !editing && this._calib;
     const m = editing || calib || !this.hass ? null : this._viewModel(floor, vb, label);
     return html`
@@ -1780,19 +1781,22 @@ class HomePresenceFloorCard extends LitElement {
               x=${r.x} y=${r.y} width=${r.w} height=${r.h} data-kind="rect" data-group="zone" data-gi=${gi} data-ri=${ri} />`,
           ),
         )}
-        ${floor.areas.map(
-          (a, gi) => svg`<g class="room ${a.outdoor ? "outdoor" : ""} ${m ? m.room(a.area_id) : ""} ${
+        ${floor.areas.map((a, gi) => {
+          // a room reaches to the middle of its inner walls: two neighbours share one thick wall line
+          const half = a.outdoor ? 0 : wall / 2;
+          const grown = a.rects.map((r) => ({ x: r.x - half, y: r.y - half, w: r.w + 2 * half, h: r.h + 2 * half }));
+          return svg`<g class="room ${a.outdoor ? "outdoor" : ""} ${m ? m.room(a.area_id) : ""} ${
             calib && !a.outdoor && !calib.coverage[a.area_id] ? "uncovered" : ""
           }">
             <g class="room-fill">
-              ${a.rects.map(
+              ${grown.map(
                 (r, ri) => svg`<rect x=${r.x} y=${r.y} width=${r.w} height=${r.h}
                   data-kind="rect" data-group="area" data-gi=${gi} data-ri=${ri} />`,
               )}
             </g>
-            <path class="room-edge" d=${unionEdges(a.rects)} />
-          </g>`,
-        )}
+            <path class="room-edge" d=${unionEdges(grown)} stroke-width=${a.outdoor ? 0.06 : wall} />
+          </g>`;
+        })}
         ${sel && sel.group === "area" && floor.areas[sel.gi] && floor.areas[sel.gi].rects[sel.ri]
           ? (() => {
               const r = floor.areas[sel.gi].rects[sel.ri];
@@ -2285,6 +2289,23 @@ class HomePresenceFloorCard extends LitElement {
   }
 
   /** A measured point snaps to a corner of the wall or of a room nearby, else stays where it is. */
+  /** Right angles snap: a wall corner lines up with its neighbouring corners (horizontal / vertical walls). */
+  _squareVertex(q, neighbours) {
+    const out = [q[0], q[1]];
+    for (const axis of [0, 1]) {
+      let best = null;
+      for (const n of neighbours) {
+        if (!n) continue;
+        const d = Math.abs(n[axis] - q[axis]);
+        const len = Math.abs(n[1 - axis] - q[1 - axis]);
+        // close enough, or the wall is almost straight (under 5°) – long walls drawn a bit off still snap
+        if ((d <= SNAP_M || d <= len * Math.tan((5 * Math.PI) / 180)) && (!best || d < best.d)) best = { d, v: n[axis] };
+      }
+      if (best) out[axis] = best.v;
+    }
+    return out;
+  }
+
   _snapCorner(p) {
     const d = this._draft;
     const corners = [...d.outline.map(([x, y]) => ({ x, y }))];
@@ -2633,8 +2654,11 @@ class HomePresenceFloorCard extends LitElement {
       return;
     }
     if (this._tool === "outline") {
-      const q = [this._snap(p.x), this._snap(p.y)];
       const first = d.outline[0];
+      const q = this._squareVertex([this._snap(p.x), this._snap(p.y)], [
+        d.outline[d.outline.length - 1],
+        d.outline.length >= 2 ? first : null,
+      ]);
       if (first && d.outline.length >= 3 && Math.hypot(first[0] - q[0], first[1] - q[1]) < this._grid * 0.75) {
         this._setTool("select"); // closed
         return;
@@ -2716,7 +2740,10 @@ class HomePresenceFloorCard extends LitElement {
       return;
     }
     if (drag.mode === "vertex") {
-      this._draft.outline[drag.vi] = [s(p.x), s(p.y)];
+      const o = this._draft.outline;
+      const n = o.length;
+      const neighbours = n >= 3 ? [o[(drag.vi - 1 + n) % n], o[(drag.vi + 1) % n]] : o.filter((_, i) => i !== drag.vi);
+      o[drag.vi] = this._squareVertex([s(p.x), s(p.y)], neighbours);
       this._changed();
       return;
     }
@@ -3099,9 +3126,6 @@ class HomePresenceFloorCard extends LitElement {
       fill: var(--state-light-active-color, #ffc107);
       opacity: 0.3;
     }
-    .room.occupied .room-edge {
-      stroke-width: 0.12;
-    }
     .room.occupied:not(.lit) .room-fill {
       opacity: 0.25;
     }
@@ -3354,10 +3378,15 @@ class HomePresenceFloorCard extends LitElement {
     }
     .room-edge {
       fill: none;
-      stroke: currentColor;
-      stroke-width: 0.06;
+      stroke: var(--primary-text-color, #222);
+      stroke-opacity: 0.85;
       stroke-linecap: square;
+      stroke-linejoin: miter;
       pointer-events: none;
+    }
+    .room.outdoor .room-edge {
+      stroke: currentColor;
+      stroke-opacity: 1;
     }
     .sel-rect {
       fill: none;
