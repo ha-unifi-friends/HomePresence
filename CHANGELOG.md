@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.0-beta.8
+- Floor plan page: second tab Persons & devices (admins) – household and visitors, and per person extra trackers, room sensors, Frigate faces, lock users and licence plates, next to the sources found automatically and the person's tracked devices. Same settings as Configure; saving reloads the integration.
+
 ## 0.4.0-beta.7
 - Background image: Rotate 90° turns it a quarter clockwise around its middle (0, 90, 180, 270°) – for scans or photos of a plan that lie on their side.
 

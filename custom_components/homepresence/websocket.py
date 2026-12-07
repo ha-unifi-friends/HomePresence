@@ -16,6 +16,7 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .calibration import DEFAULT_DURATION_S, async_record, new_sample
+from .config_ws import async_setup_config_ws
 from .const import DOMAIN
 from .floorplan import NO_FLOOR, FloorPlans, area_at
 from .live import SIGNAL_LIVE, payload
@@ -232,4 +233,5 @@ async def async_setup_floorplans(hass: HomeAssistant) -> None:
         ws_record_sample,
     ):
         websocket_api.async_register_command(hass, command)
+    async_setup_config_ws(hass)
     async_register_views(hass)

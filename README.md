@@ -110,7 +110,8 @@ stopped reporting. Services: `homepresence.accept_suggestion`, `homepresence.dis
    outside areas and (optionally) entrance doors and guest Wi-Fi counters. Everything else is found from the areas.
    *Configure → General* adds *Arrival grace (minutes)* (default 5) and camera zones that are outside.
 4. Optional per person (*Configure → Sources of a person*): extra trackers, room sensors, Frigate face names, lock
-   users, licence plates.
+   users, licence plates. The same settings, with the devices found for each person, are on the tab *Persons & devices*
+   of the **Floor plan** page in the sidebar (admins).
 
 Requirements: Home Assistant 2025.1 or newer. Frigate faces and outside persons need the MQTT integration.
 
@@ -210,6 +211,8 @@ rasten an der Wand ein. *Save* oben; jedes Speichern ist eine Version (*Versions
 Ansicht: Geräte erscheinen in ihrem Raum (Antippen schaltet Licht/Schalter/Ventilator, sonst und bei langem Druck
 Details; Schlösser, Storen und Alarm nie), Räume werden gelb bei Licht und deutlicher umrandet, wenn jemand da ist;
 Personen mit Bild oder Initialen im Raum, Abwesende wandern in die Away-Zone (mit HA-Zone), Filter-Chips pro Benutzer.
+Tab *Persons & devices* auf derselben Seite (Admins): Haushalt/Besucher und pro Person Tracker, Raumsensoren, Gesichter,
+Schloss-Benutzer und Kennzeichen – wie *Konfigurieren*, mit den gefundenen Geräten der Person.
 Alarmo wird nur gelesen: Ringe in den Farben der Modi, Panel in der Ecke. *Lights off* bzw. der Dienst
 `homepresence.lights_off_unoccupied` schaltet Licht nur in Bereichen aus, die sicher leer sind (nicht bei unbekannter
 Anwesenheit, Bewegung in den letzten 5 min, Label `presence_keep_on`, aussen). *Calibrate*: Gerät hinlegen, Stelle im

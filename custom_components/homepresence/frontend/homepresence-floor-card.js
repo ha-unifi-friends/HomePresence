@@ -3676,16 +3676,353 @@ if (!customElements.get(CARD)) {
   });
 }
 
+// ------------------------------------------------------------------------------------------------ persons & devices
+// Second tab of the sidebar page: the same settings as the options flow (household, visitors, sources per person).
+const CONFIG_VIEW = "homepresence-config-view";
+const SOURCE_FIELDS = [
+  ["trackers", "Trackers", "entity", "candidates.trackers"],
+  ["rooms", "Room sensors (Bermuda)", "entity", "candidates.rooms"],
+  ["faces", "Faces (Frigate)", "text"],
+  ["lock_users", "Lock users", "text"],
+  ["plates", "Licence plates", "text"],
+];
+
+class HomePresenceConfigView extends LitElement {
+  static properties = {
+    hass: { attribute: false },
+    _data: { state: true },
+    _roles: { state: true },
+    _edit: { state: true },
+    _live: { state: true },
+    _msg: { state: true },
+    _busy: { state: true },
+  };
+
+  constructor() {
+    super();
+    this._data = null;
+    this._roles = null;
+    this._edit = {};
+    this._live = null;
+    this._msg = null;
+    this._busy = false;
+    this._sub = null;
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    if (this.hass) this._start();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    if (this._sub) this._sub.then((u) => u && u()).catch(() => {});
+    this._sub = null;
+  }
+
+  updated(changed) {
+    if (changed.has("hass") && this.hass && !this._data && !this._busy) this._start();
+  }
+
+  _start() {
+    if (!this._sub && this.hass.connection) {
+      this._sub = this.hass.connection
+        .subscribeMessage((m) => (this._live = m), { type: `${WS}/subscribe_live` })
+        .catch(() => null);
+    }
+    this._load();
+  }
+
+  async _load() {
+    this._busy = true;
+    try {
+      const data = await this.hass.callWS({ type: "homepresence/config/get" });
+      this._data = data;
+      const roles = {};
+      for (const p of data.candidates.persons) roles[p.entity_id] = "";
+      for (const e of data.household) roles[e] = "household";
+      for (const e of data.visitors) roles[e] = "visitor";
+      this._roles = roles;
+      const edit = {};
+      for (const p of data.persons) edit[p.entity_id] = JSON.parse(JSON.stringify(p.extra));
+      this._edit = edit;
+    } catch (err) {
+      this._msg = { error: true, text: (err && err.message) || String(err) };
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  _reloadSoon(text) {
+    this._msg = { text };
+    // saving reloads the integration: read the new state once it is back
+    window.setTimeout(() => this._load(), 1500);
+  }
+
+  async _saveRoles() {
+    const roles = this._roles;
+    const household = Object.keys(roles).filter((e) => roles[e] === "household").sort();
+    const visitors = Object.keys(roles).filter((e) => roles[e] === "visitor").sort();
+    try {
+      await this.hass.callWS({ type: "homepresence/config/save_persons", household, visitors });
+      this._reloadSoon("Saved – HomePresence restarts with the new persons.");
+    } catch (err) {
+      this._msg = { error: true, text: (err && err.message) || String(err) };
+    }
+  }
+
+  async _savePerson(eid) {
+    try {
+      await this.hass.callWS({ type: "homepresence/config/save_person", entity_id: eid, ...this._edit[eid] });
+      this._reloadSoon(`Saved – sources of ${this._data.persons.find((p) => p.entity_id === eid).name} updated.`);
+    } catch (err) {
+      this._msg = { error: true, text: (err && err.message) || String(err) };
+    }
+  }
+
+  _set(eid, field, list) {
+    this._edit = { ...this._edit, [eid]: { ...this._edit[eid], [field]: list } };
+  }
+
+  _rolesChanged() {
+    const d = this._data;
+    const r = this._roles;
+    const now = (role) => Object.keys(r).filter((e) => r[e] === role).sort().join();
+    return now("household") !== [...d.household].sort().join() || now("visitor") !== [...d.visitors].sort().join();
+  }
+
+  _personChanged(p) {
+    return JSON.stringify(this._edit[p.entity_id]) !== JSON.stringify(p.extra);
+  }
+
+  render() {
+    if (!this._data) {
+      return html`<ha-card><div class="msg ${this._msg?.error ? "error" : ""}">${this._msg?.text || "Loading …"}</div></ha-card>`;
+    }
+    const d = this._data;
+    const name = (eid) => (this.hass.states[eid] && this.hass.states[eid].attributes.friendly_name) || eid;
+    return html`
+      ${this._msg ? html`<div class="msg ${this._msg.error ? "error" : "ok"}">${this._msg.text}</div>` : nothing}
+      <ha-card>
+        <h3>Who lives here</h3>
+        <div class="hint">Household members count for the house; regular visitors (grandparents, nanny) count as named guests.</div>
+        <table class="roles">
+          ${d.candidates.persons.map(
+            (p) => html`<tr>
+              <td>${p.name}</td>
+              <td>
+                <select data-person=${p.entity_id} @change=${(e) => (this._roles = { ...this._roles, [p.entity_id]: e.target.value })}>
+                  <option value="" ?selected=${!this._roles[p.entity_id]}>–</option>
+                  <option value="household" ?selected=${this._roles[p.entity_id] === "household"}>Household</option>
+                  <option value="visitor" ?selected=${this._roles[p.entity_id] === "visitor"}>Visitor</option>
+                </select>
+              </td>
+            </tr>`,
+          )}
+        </table>
+        <div class="toolbar actions">
+          <button class="primary save-roles" ?disabled=${!this._rolesChanged()} @click=${this._saveRoles}>Save</button>
+        </div>
+      </ha-card>
+      ${d.persons.map((p) => this._renderPerson(p, name))}
+    `;
+  }
+
+  _renderPerson(p, name) {
+    const edit = this._edit[p.entity_id] || {};
+    const live = this._live && this._live.loaded ? this._live : null;
+    const devices = live ? live.devices.filter((x) => `person.${x.person}` === p.entity_id) : [];
+    return html`<ha-card class="person" data-person=${p.entity_id}>
+      <h3>${p.name} <span class="tag">${p.household ? "Household" : "Visitor"}</span></h3>
+      <div class="sub">Devices</div>
+      ${devices.length
+        ? html`<ul class="plain">
+            ${devices.map(
+              (x) => html`<li>${x.name}${x.model ? html` <span class="muted">(${x.model})</span>` : nothing}:
+                ${x.state === "home" ? (x.area ? `home – ${x.area}` : "home") : x.zone || x.state}</li>`,
+            )}
+          </ul>`
+        : html`<div class="hint">No devices found – add a tracker below.</div>`}
+      ${SOURCE_FIELDS.map(([field, label, kind]) => {
+        const chosen = edit[field] || [];
+        const auto = (p.effective[field] || []).filter((v) => !chosen.includes(v));
+        const options =
+          kind === "entity" ? (field === "trackers" ? this._data.candidates.trackers : this._data.candidates.rooms).filter((e) => !chosen.includes(e)) : [];
+        return html`<div class="field">
+          <div class="sub">${label}</div>
+          <div class="chips">
+            ${chosen.map(
+              (v) => html`<span class="chip on">${kind === "entity" ? name(v) : v}
+                <button class="x" title="Remove" @click=${() => this._set(p.entity_id, field, chosen.filter((c) => c !== v))}>×</button></span>`,
+            )}
+            ${auto.map((v) => html`<span class="chip auto" title="found automatically">${kind === "entity" ? name(v) : v} · auto</span>`)}
+          </div>
+          ${kind === "entity"
+            ? html`<select class="add" data-field=${field} @change=${(e) => {
+                if (e.target.value) this._set(p.entity_id, field, [...chosen, e.target.value].sort());
+                e.target.value = "";
+              }}>
+                <option value="">Add …</option>
+                ${options.map((o) => html`<option value=${o}>${name(o)} (${o})</option>`)}
+              </select>`
+            : html`<input class="add" data-field=${field} placeholder="Add and press Enter" @keydown=${(e) => {
+                const v = e.target.value.trim();
+                if (e.key === "Enter" && v && !chosen.includes(v)) {
+                  this._set(p.entity_id, field, [...chosen, v]);
+                  e.target.value = "";
+                }
+              }} />`}
+        </div>`;
+      })}
+      ${p.effective.linked && p.effective.linked.length
+        ? html`<div class="hint">Same phone (not a second witness): ${p.effective.linked.map(name).join(", ")}</div>`
+        : nothing}
+      <div class="toolbar actions">
+        <button class="primary save-person" ?disabled=${!this._personChanged(p)} @click=${() => this._savePerson(p.entity_id)}>Save</button>
+      </div>
+    </ha-card>`;
+  }
+
+  static styles = css`
+    :host {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    ha-card {
+      display: block;
+      padding: 12px 16px;
+    }
+    h3 {
+      margin: 0 0 6px;
+      font-weight: 500;
+    }
+    .sub {
+      font-weight: 500;
+      margin: 10px 0 4px;
+      font-size: 0.9em;
+    }
+    .hint,
+    .muted {
+      font-size: 0.85em;
+      color: var(--secondary-text-color, #666);
+    }
+    .msg {
+      padding: 6px 0;
+    }
+    .msg.error {
+      color: var(--error-color, #db4437);
+    }
+    .msg.ok {
+      color: var(--success-color, #4caf50);
+    }
+    table.roles td {
+      padding: 3px 12px 3px 0;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-bottom: 4px;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 0.85em;
+      border: 1px solid var(--divider-color, #ccc);
+    }
+    .chip.on {
+      border-color: var(--primary-color, #03a9f4);
+    }
+    .chip.auto {
+      color: var(--secondary-text-color, #666);
+      border-style: dashed;
+    }
+    .chip .x {
+      border: none;
+      background: none;
+      padding: 0 2px;
+      cursor: pointer;
+      color: inherit;
+      font: inherit;
+    }
+    .tag {
+      font-size: 0.7em;
+      padding: 1px 6px;
+      border-radius: 8px;
+      background: var(--secondary-background-color, #eee);
+      vertical-align: middle;
+    }
+    ul.plain {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 0.9em;
+    }
+    select,
+    input {
+      font: inherit;
+      padding: 4px;
+      border-radius: 4px;
+      border: 1px solid var(--divider-color, #ccc);
+      background: var(--card-background-color, #fff);
+      color: var(--primary-text-color, #222);
+    }
+    input.add,
+    select.add {
+      min-width: 220px;
+    }
+    .toolbar {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 10px;
+    }
+    button {
+      font: inherit;
+      padding: 6px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--divider-color, #ccc);
+      background: var(--card-background-color, #fff);
+      color: var(--primary-text-color, #222);
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--primary-color, #03a9f4);
+      border-color: var(--primary-color, #03a9f4);
+      color: var(--text-primary-color, #fff);
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+  `;
+}
+
+if (!customElements.get(CONFIG_VIEW)) customElements.define(CONFIG_VIEW, HomePresenceConfigView);
+
 // ------------------------------------------------------------------------------------------------ sidebar panel
 // "Floor plan" in the sidebar (registered by the integration): the card on a page of its own, no dashboard needed.
 const PANEL = "homepresence-floor-panel";
 
 class HomePresenceFloorPanel extends LitElement {
-  static properties = { hass: { attribute: false }, narrow: { type: Boolean }, panel: { attribute: false } };
+  static properties = {
+    hass: { attribute: false },
+    narrow: { type: Boolean },
+    panel: { attribute: false },
+    _tab: { state: true },
+  };
 
   constructor() {
     super();
     this.narrow = false;
+    this._tab = (window.location.hash || "").replace("#", "") === "persons" ? "persons" : "plan";
+  }
+
+  _setTab(tab) {
+    this._tab = tab;
+    window.history.replaceState(null, "", tab === "plan" ? window.location.pathname : "#persons");
   }
 
   render() {
@@ -3695,8 +4032,16 @@ class HomePresenceFloorPanel extends LitElement {
         <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
         <div class="main-title">${title}</div>
       </div>
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab ${this._tab === "plan" ? "on" : ""}" aria-selected=${this._tab === "plan"}
+          @click=${() => this._setTab("plan")}>Floor plan</button>
+        <button role="tab" class="tab ${this._tab === "persons" ? "on" : ""}" aria-selected=${this._tab === "persons"}
+          data-tab="persons" @click=${() => this._setTab("persons")}>Persons & devices</button>
+      </div>
       <div class="content">
-        <homepresence-floor-card .hass=${this.hass} ._config=${{}} class="panel"></homepresence-floor-card>
+        ${this._tab === "persons"
+          ? html`<homepresence-config-view .hass=${this.hass}></homepresence-config-view>`
+          : html`<homepresence-floor-card .hass=${this.hass} ._config=${{}} class="panel"></homepresence-floor-card>`}
       </div>
     `;
   }
@@ -3722,6 +4067,26 @@ class HomePresenceFloorPanel extends LitElement {
       font-size: 20px;
       line-height: 20px;
       flex: 1;
+    }
+    .tabs {
+      display: flex;
+      gap: 4px;
+      padding: 0 12px;
+      background: var(--app-header-background-color, var(--primary-color, #03a9f4));
+    }
+    .tab {
+      font: inherit;
+      padding: 10px 16px;
+      border: none;
+      border-bottom: 3px solid transparent;
+      background: none;
+      color: var(--app-header-text-color, var(--text-primary-color, #fff));
+      opacity: 0.75;
+      cursor: pointer;
+    }
+    .tab.on {
+      opacity: 1;
+      border-bottom-color: currentColor;
     }
     .content {
       padding: 16px;
