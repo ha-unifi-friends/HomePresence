@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0-beta.9
+- Card: icon buttons in the header (labels on wide cards, icons only on narrow ones); the layer chips sit behind a Layers button (open or closed is kept per user) and carry icons.
+- Person details and the lights-off list open as a dialog over the plan: focus moves into it, Escape or a tap beside it closes it; the person dialog shows a picture and a probability bar.
+- Devices and persons on the plan work with the keyboard (Tab, Enter toggles or opens, Shift+Enter details) and have screen reader labels and a larger touch area; a toggled device pulses until its state changes; haptic feedback on toggle, long press and lights off.
+- Loading spinner, error with Retry, and an empty floor offers Draw floor plan to admins; animations respect reduced motion.
+- Persons & devices tab: Unsaved changes marker with Discard, text typed but not yet added is saved too, saving shows progress and a toast, leaving the tab or page with unsaved changes asks first; tabs work with the arrow keys and stay at the top while scrolling.
+
 ## 0.4.0-beta.8
 - Floor plan page: second tab Persons & devices (admins) – household and visitors, and per person extra trackers, room sensors, Frigate faces, lock users and licence plates, next to the sources found automatically and the person's tracked devices. Same settings as Configure; saving reloads the integration.
 

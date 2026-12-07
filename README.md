@@ -143,7 +143,7 @@ else – and a long press – opens its details. A lock, cover or alarm is never
 while a light is on and get a stronger outline while somebody is there. Persons are shown as their picture or initials
 in their room (tap: where, why, how sure, which devices), guests as *+N*, their phones and watches next to them. Who is
 away moves into the away zone with the name of the HA zone under it; leaving and arriving people wait at its edge.
-Chips switch layers on and off (lights, windows & doors, climate, media, persons, tracked devices, alarm, BT scanners,
+*Layers* opens chips that switch layers on and off (lights, windows & doors, climate, media, persons, tracked devices, alarm, BT scanners,
 other sensors); the choice is kept per user in the browser. With [Alarmo](https://github.com/nielsfaber/alarmo) the
 sensors get a ring in the colours of the modes that use them (filled = watched now, thin = not now, dashed = bypassed,
 red and pulsing = open while armed) and the alarm panel sits in the corner (tap = details) – HomePresence only reads
@@ -210,7 +210,7 @@ Plan + Liste der Bereichsnamen übergeben). Werkzeug *Devices*: Geräte auf den 
 rasten an der Wand ein. *Save* oben; jedes Speichern ist eine Version (*Versions*, die letzten 30 pro Stockwerk).
 Ansicht: Geräte erscheinen in ihrem Raum (Antippen schaltet Licht/Schalter/Ventilator, sonst und bei langem Druck
 Details; Schlösser, Storen und Alarm nie), Räume werden gelb bei Licht und deutlicher umrandet, wenn jemand da ist;
-Personen mit Bild oder Initialen im Raum, Abwesende wandern in die Away-Zone (mit HA-Zone), Filter-Chips pro Benutzer.
+Personen mit Bild oder Initialen im Raum, Abwesende wandern in die Away-Zone (mit HA-Zone), Ebenen-Chips hinter *Layers* (pro Benutzer gespeichert). Bedienbar mit Tastatur (Enter schaltet, Shift+Enter Details).
 Tab *Persons & devices* auf derselben Seite (Admins): Haushalt/Besucher und pro Person Tracker, Raumsensoren, Gesichter,
 Schloss-Benutzer und Kennzeichen – wie *Konfigurieren*, mit den gefundenen Geräten der Person.
 Alarmo wird nur gelesen: Ringe in den Farben der Modi, Panel in der Ecke. *Lights off* bzw. der Dienst

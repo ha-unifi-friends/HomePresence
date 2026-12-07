@@ -166,6 +166,10 @@ const TEXT = {
     no_samples: "no samples yet",
     scanners: "scanners",
     delete_sample: "Delete sample",
+    layers: "Layers",
+    retry: "Retry",
+    draw_plan: "Draw floor plan",
+    no_plan_user: "No floor plan for this floor yet – an administrator can draw one.",
   },
   de: {
     loading: "Grundriss wird geladen …",
@@ -313,6 +317,10 @@ const TEXT = {
     no_samples: "noch keine Proben",
     scanners: "Scanner",
     delete_sample: "Probe löschen",
+    layers: "Ebenen",
+    retry: "Nochmals versuchen",
+    draw_plan: "Grundriss zeichnen",
+    no_plan_user: "Für dieses Stockwerk gibt es noch keinen Grundriss – ein Administrator kann ihn zeichnen.",
   },
 };
 
@@ -830,6 +838,18 @@ const ALARM_COLORS = {
   always_on: "#4caf50",
 };
 const LONG_PRESS_MS = 500;
+const PENDING_MS = 4000; // a toggled device shows "busy" until its state changes, at most this long
+const FILTER_ICONS = {
+  light: "mdi:lightbulb-outline",
+  opening: "mdi:window-open-variant",
+  climate: "mdi:thermostat",
+  media: "mdi:speaker",
+  persons: "mdi:account-multiple-outline",
+  devices: "mdi:cellphone",
+  alarm: "mdi:shield-home-outline",
+  scanners: "mdi:bluetooth",
+  sensor: "mdi:eye-outline",
+};
 const ICON_PX = 30;
 const AVATAR_PX = 38;
 const DEVICE_PX = 22;
@@ -997,6 +1017,8 @@ class HomePresenceFloorCard extends LitElement {
     _lightsOff: { state: true },
     _wrapW: { state: true },
     _calib: { state: true },
+    _layersOpen: { state: true },
+    _pending: { state: true },
   };
 
   constructor() {
@@ -1036,6 +1058,9 @@ class HomePresenceFloorCard extends LitElement {
     this._liveSub = null;
     this._press = null;
     this._calib = null;
+    this._layersOpen = null;
+    this._pending = {};
+    this._sheetOpen = false;
   }
 
   static getStubConfig(hass) {
@@ -1062,6 +1087,13 @@ class HomePresenceFloorCard extends LitElement {
 
   updated(changed) {
     if (changed.has("hass") && this.hass && !this._map && !this._loading && !this._error) this._load();
+    // a sheet that just opened gets the focus (keyboard and screen readers land in it) and is scrolled into view
+    const sheet = this.renderRoot && this.renderRoot.querySelector(".sheet");
+    if (sheet && !this._sheetOpen) {
+      this._sheetOpen = true;
+      sheet.focus({ preventScroll: true });
+      if (sheet.scrollIntoView) sheet.scrollIntoView({ block: "nearest" });
+    } else if (!sheet) this._sheetOpen = false;
     if (this.hass && this.isConnected) this._subscribe();
     if (!this._edit) this._watchSize();
     if (this._map && !this._edit) {
@@ -1087,6 +1119,11 @@ class HomePresenceFloorCard extends LitElement {
     }
   }
 
+  _retry() {
+    this._error = null;
+    this._load();
+  }
+
   get _isAdmin() {
     return !!(this.hass && this.hass.user && this.hass.user.is_admin);
   }
@@ -1104,8 +1141,18 @@ class HomePresenceFloorCard extends LitElement {
 
   // -------------------------------------------------------------------------------------------- render
   render() {
-    if (this._error) return html`<ha-card><div class="msg error">${this._error}</div></ha-card>`;
-    if (!this._map) return html`<ha-card><div class="msg">${this._t("loading")}</div></ha-card>`;
+    if (this._error) {
+      return html`<ha-card><div class="state-msg" role="alert">
+        <ha-icon icon="mdi:alert-circle-outline"></ha-icon>
+        <div class="error">${this._error}</div>
+        <button class="small retry" @click=${this._retry}>${this._t("retry")}</button>
+      </div></ha-card>`;
+    }
+    if (!this._map) {
+      return html`<ha-card><div class="state-msg" aria-busy="true">
+        <span class="spinner" aria-hidden="true"></span><div>${this._t("loading")}</div>
+      </div></ha-card>`;
+    }
     return html`<ha-card>${this._edit ? this._renderEditor() : this._renderView()}</ha-card>`;
   }
 
@@ -1181,6 +1228,48 @@ class HomePresenceFloorCard extends LitElement {
     return this._filters;
   }
 
+  get _layersShown() {
+    if (this._layersOpen !== null) return this._layersOpen;
+    try {
+      this._layersOpen = window.localStorage.getItem(`${this._filterKey()}:open`) === "1";
+    } catch (err) {
+      this._layersOpen = false;
+    }
+    return this._layersOpen;
+  }
+
+  _toggleLayers() {
+    this._layersOpen = !this._layersShown;
+    try {
+      window.localStorage.setItem(`${this._filterKey()}:open`, this._layersOpen ? "1" : "0");
+    } catch (err) {
+      // the choice lasts until reload
+    }
+  }
+
+  _haptic(type) {
+    this.dispatchEvent(new CustomEvent("haptic", { detail: type, bubbles: true, composed: true }));
+  }
+
+  _closeSheets() {
+    this._personSel = null;
+    if (this._lightsOff && !this._lightsOff.busy) this._lightsOff = null;
+  }
+
+  _sheetKey(ev) {
+    if (ev.key === "Escape") {
+      ev.stopPropagation();
+      this._closeSheets();
+    }
+  }
+
+  _renderSheet(content, label) {
+    return html`<div class="overlay" @click=${(e) => e.target === e.currentTarget && this._closeSheets()}
+      @keydown=${this._sheetKey}>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label=${label} tabindex="-1">${content}</div>
+    </div>`;
+  }
+
   _toggleFilter(f) {
     const cur = this._activeFilters;
     this._filters = cur.includes(f) ? cur.filter((x) => x !== f) : [...cur, f];
@@ -1222,33 +1311,55 @@ class HomePresenceFloorCard extends LitElement {
               ${floors.map((f) => html`<option value=${f} ?selected=${f === this._floorId}>${this._floorName(f)}</option>`)}
             </select>`}
         <span class="spacer"></span>
-        ${showOff
-          ? html`<button class="small lights-off" @click=${this._lightsOffPreview} ?disabled=${this._lightsOff?.busy}>
-              <ha-icon icon="mdi:lightbulb-group-off-outline"></ha-icon> ${this._t("lights_off")}
+        ${showOff && floor
+          ? html`<button class="icon-btn lights-off" @click=${this._lightsOffPreview} ?disabled=${this._lightsOff?.busy}
+              title=${this._t("lights_off")} aria-label=${this._t("lights_off")}>
+              <ha-icon icon="mdi:lightbulb-group-off-outline"></ha-icon><span class="label">${this._t("lights_off")}</span>
+            </button>`
+          : nothing}
+        ${floor && !this._calib
+          ? html`<button class="icon-btn layers-btn ${this._layersShown ? "on" : ""}" @click=${this._toggleLayers}
+              aria-expanded=${this._layersShown} aria-controls="layers" title=${this._t("layers")} aria-label=${this._t("layers")}>
+              <ha-icon icon="mdi:layers-outline"></ha-icon><span class="label">${this._t("layers")}</span>
             </button>`
           : nothing}
         ${this._isAdmin && floor && !this._calib
-          ? html`<button class="small calib-btn" @click=${this._startCalib}>${this._t("calibrate")}</button>`
+          ? html`<button class="icon-btn calib-btn" @click=${this._startCalib} title=${this._t("calibrate")} aria-label=${this._t("calibrate")}>
+              <ha-icon icon="mdi:crosshairs-gps"></ha-icon><span class="label">${this._t("calibrate")}</span>
+            </button>`
           : nothing}
-        ${this._isAdmin ? html`<button class="small" @click=${this._startEdit}>${this._t("edit")}</button>` : nothing}
+        ${this._isAdmin && floor
+          ? html`<button class="icon-btn edit-btn" @click=${this._startEdit} title=${this._t("edit")} aria-label=${this._t("edit")}>
+              <ha-icon icon="mdi:pencil-outline"></ha-icon><span class="label">${this._t("edit")}</span>
+            </button>`
+          : nothing}
       </div>
       ${this._calib ? this._renderCalibBar(floor) : nothing}
-      ${this._calib
+      ${this._calib || !floor || !this._layersShown
         ? nothing
-        : html`<div class="chips" role="group">
+        : html`<div class="chips layers" id="layers" role="group" aria-label=${this._t("layers")}>
             ${FILTERS.map(
               (f) => html`<button class="chip ${filters.includes(f) ? "on" : ""}" aria-pressed=${filters.includes(f)}
-                data-filter=${f} @click=${() => this._toggleFilter(f)}>${this._t(`v_${f === "light" ? "lights" : f}`)}</button>`,
+                data-filter=${f} @click=${() => this._toggleFilter(f)}>
+                <ha-icon icon=${FILTER_ICONS[f]}></ha-icon>${this._t(`v_${f === "light" ? "lights" : f}`)}</button>`,
             )}
           </div>`}
-      ${this._lightsOff && this._lightsOff.plan ? this._renderLightsOff() : nothing}
       ${this._live && this._live.loaded === false && (filters.includes("persons") || filters.includes("devices"))
         ? html`<div class="hint">${this._t("not_loaded")}</div>`
         : nothing}
-      ${floor ? this._renderPlan(floor, false) : html`<div class="msg">${this._t("no_plan")}</div>`}
+      ${floor
+        ? this._renderPlan(floor, false)
+        : html`<div class="state-msg empty">
+            <ha-icon icon="mdi:floor-plan"></ha-icon>
+            <div>${this._t(this._isAdmin ? "no_plan" : "no_plan_user")}</div>
+            ${this._isAdmin
+              ? html`<button class="primary draw-plan" @click=${this._startEdit}>${this._t("draw_plan")}</button>`
+              : nothing}
+          </div>`}
       ${floor ? this._renderAwayList(floor) : nothing}
       ${filters.includes("alarm") && !this._calib ? this._renderLegend() : nothing}
       ${this._personSel ? this._renderPerson() : nothing}
+      ${this._lightsOff && this._lightsOff.plan ? this._renderLightsOff() : nothing}
     `;
   }
 
@@ -1535,11 +1646,19 @@ class HomePresenceFloorCard extends LitElement {
           const cls = alarm
             ? `alarm ${alarm.monitored ? "mon" : "idle"} ${alarm.bypassed ? "bypassed" : ""} ${alarm.alert ? "alert" : ""}`
             : "";
+          const pend = this._pending[it.eid];
+          const busy = !!(pend && st && st.last_updated === pend.since && Date.now() - pend.at < PENDING_MS);
+          const name = entityName(this.hass, it.eid);
           return html`<div
-            class="pin item ${color ? "on" : ""} ${cls} ${st && st.state === "unavailable" ? "unavail" : ""}"
+            class="pin item ${color ? "on" : ""} ${cls} ${st && st.state === "unavailable" ? "unavail" : ""} ${busy ? "pending" : ""}"
+            role="button"
+            tabindex="0"
+            aria-label=${`${name}: ${st ? this.hass.formatEntityState?.(st) || st.state : "?"}`}
+            aria-busy=${busy ? "true" : "false"}
+            @keydown=${(e) => this._itemKey(e, it.eid)}
             style="${pos(it.x, it.y)};--s:${it.size}px;${color ? `--c:${color}` : ""}${alarm && !alarm.bypassed ? `;--ring:${ringGradient(alarm.modes, colors)}` : ""}"
             data-eid=${it.eid}
-            title=${`${entityName(this.hass, it.eid)}: ${st ? st.state : "?"}`}
+            title=${`${name}: ${st ? this.hass.formatEntityState?.(st) || st.state : "?"}`}
             @pointerdown=${(e) => this._itemDown(e, it.eid)}
             @pointerup=${(e) => this._itemUp(e, it.eid)}
             @pointerleave=${this._itemCancel}
@@ -1567,7 +1686,17 @@ class HomePresenceFloorCard extends LitElement {
                 style="${pos(p.x, p.y)};--s:${p.size}px"
                 data-person=${p.p.id}
                 title=${p.p.name}
+                role="button"
+                tabindex="0"
+                aria-label=${p.p.name}
+                aria-haspopup="dialog"
                 @click=${() => (this._personSel = p.p.id)}
+                @keydown=${(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    this._personSel = p.p.id;
+                  }
+                }}
               >
                 ${p.p.picture ? html`<img src=${p.p.picture} alt="" />` : html`<span>${initials(p.p.name)}</span>`}
                 ${p.p.state === "unknown"
@@ -1621,10 +1750,17 @@ class HomePresenceFloorCard extends LitElement {
     if (!p) return nothing;
     const devices = (this._live.devices || []).filter((d) => d.person === p.id);
     const where = p.state === "room" ? this._areaName(p.area) : p.zone || this._t(p.state === "away" ? "away_state" : p.state);
-    return html`<div class="popup" role="dialog" aria-label=${p.name}>
-      <div class="popup-head"><b>${p.name}</b> – ${where}</div>
+    return this._renderSheet(html`<div class="popup person-panel">
+      <div class="popup-head">
+        ${p.picture ? html`<img class="face" src=${p.picture} alt="" />` : html`<span class="face">${initials(p.name)}</span>`}
+        <div><b>${p.name}</b><div class="where">${where}</div></div>
+      </div>
       <div>${p.reason}</div>
-      <div>${this._t("probability")}: ${p.probability == null ? "–" : `${p.probability} %`} · ${this._t("confidence")}: ${p.confidence}</div>
+      ${p.probability == null
+        ? nothing
+        : html`<div class="meter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${p.probability}
+            aria-label=${this._t("probability")}><i style="width:${Math.max(0, Math.min(100, p.probability))}%"></i></div>`}
+      <div class="muted">${this._t("probability")}: ${p.probability == null ? "–" : `${p.probability} %`} · ${this._t("confidence")}: ${p.confidence}</div>
       ${p.room_source
         ? html`<div>Room: ${p.room_source}${p.room_confidence != null ? ` (${Math.round(p.room_confidence * 100)} %)` : ""}</div>`
         : nothing}
@@ -1639,7 +1775,7 @@ class HomePresenceFloorCard extends LitElement {
         ${p.entity_id ? html`<button class="small" @click=${() => this._moreInfo(p.entity_id)}>${this._t("more_info")}</button>` : nothing}
         <button class="small" @click=${() => (this._personSel = null)}>${this._t("close")}</button>
       </div>
-    </div>`;
+    </div>`, p.name);
   }
 
   _moreInfo(entityId) {
@@ -1656,6 +1792,7 @@ class HomePresenceFloorCard extends LitElement {
     this._press = { eid, long: false, timer: window.setTimeout(() => {
       if (this._press && this._press.eid === eid) {
         this._press.long = true;
+        this._haptic("medium");
         this._moreInfo(eid);
       }
     }, LONG_PRESS_MS) };
@@ -1665,9 +1802,40 @@ class HomePresenceFloorCard extends LitElement {
     const press = this._press;
     this._itemCancel();
     if (!press || press.eid !== eid || press.long) return;
+    this._activate(eid);
+  }
+
+  /** Tap or Enter: toggle what may be toggled, otherwise the details. */
+  _activate(eid) {
     const domain = eid.split(".")[0];
-    if (TOGGLE_DOMAINS.includes(domain)) this.hass.callService(domain, "toggle", { entity_id: eid });
-    else this._moreInfo(eid);
+    if (!TOGGLE_DOMAINS.includes(domain)) {
+      this._moreInfo(eid);
+      return;
+    }
+    const st = this.hass.states[eid];
+    this._haptic("light");
+    this._pending = { ...this._pending, [eid]: { since: st && st.last_updated, at: Date.now() } };
+    window.setTimeout(() => {
+      const { [eid]: _done, ...rest } = this._pending;
+      this._pending = rest;
+    }, PENDING_MS);
+    Promise.resolve(this.hass.callService(domain, "toggle", { entity_id: eid })).catch((err) => {
+      this._haptic("failure");
+      this._toast((err && err.message) || String(err));
+    });
+  }
+
+  _itemKey(ev, eid) {
+    if (ev.key === "Enter" && ev.shiftKey) {
+      ev.preventDefault();
+      this._moreInfo(eid);
+    } else if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      this._activate(eid);
+    } else if (ev.key === "ContextMenu") {
+      ev.preventDefault();
+      this._moreInfo(eid);
+    }
   }
 
   _itemCancel() {
@@ -1711,8 +1879,10 @@ class HomePresenceFloorCard extends LitElement {
     try {
       const confirmed = this._lightsOff.plan.off.flatMap((a) => a.lights);
       const res = await this._callLightsOff(false, confirmed);
+      this._haptic("success");
       this._toast(this._t("lights_off_done", { n: res.count }));
     } catch (err) {
+      this._haptic("failure");
       this._toast((err && err.message) || String(err));
     }
     this._lightsOff = null;
@@ -1720,7 +1890,7 @@ class HomePresenceFloorCard extends LitElement {
 
   _renderLightsOff() {
     const plan = this._lightsOff.plan;
-    return html`<div class="popup lights-off-panel" role="dialog" aria-label=${this._t("lights_off_title")}>
+    return this._renderSheet(html`<div class="popup lights-off-panel">
       <div class="popup-head"><b>${this._t("lights_off_title")}</b></div>
       ${plan.count
         ? html`<div>${this._t("lights_off_will")}</div>
@@ -1742,7 +1912,7 @@ class HomePresenceFloorCard extends LitElement {
             </button>`
           : nothing}
       </div>
-    </div>`;
+    </div>`, this._t("lights_off_title"));
   }
 
   _renderPlan(floor, editing) {
@@ -2950,12 +3120,172 @@ class HomePresenceFloorCard extends LitElement {
     ha-card {
       padding: 12px;
       overflow: hidden;
+      position: relative;
+      container-type: inline-size;
     }
     .head {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 4px;
       margin-bottom: 8px;
+      min-height: 36px;
+    }
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 36px;
+      min-height: 36px;
+      padding: 0 10px;
+      border-radius: 18px;
+      border: none;
+      background: transparent;
+      color: var(--primary-text-color, #222);
+      font-size: 0.9em;
+      --mdc-icon-size: 20px;
+    }
+    .icon-btn:hover {
+      background: rgba(127, 127, 127, 0.12);
+    }
+    .icon-btn.on {
+      color: var(--primary-color, #03a9f4);
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
+    }
+    @container (max-width: 520px) {
+      .icon-btn .label {
+        display: none;
+      }
+      .icon-btn {
+        padding: 0;
+        justify-content: center;
+      }
+    }
+    button:focus-visible,
+    select:focus-visible,
+    .pin.item:focus-visible,
+    .avatar:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 2px;
+    }
+    .state-msg {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 32px 16px;
+      text-align: center;
+      color: var(--secondary-text-color, #666);
+      --mdc-icon-size: 40px;
+    }
+    .state-msg .error {
+      color: var(--error-color, #db4437);
+    }
+    .spinner {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 3px solid rgba(127, 127, 127, 0.25);
+      border-top-color: var(--primary-color, #03a9f4);
+      animation: hp-spin 0.9s linear infinite;
+    }
+    @keyframes hp-spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    ha-card:has(> .overlay) {
+      min-height: 340px; /* room for the sheet on a small card */
+    }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      background: rgba(0, 0, 0, 0.32);
+      animation: hp-fade 0.15s ease-out;
+    }
+    .sheet {
+      width: min(440px, 100%);
+      max-height: 100%;
+      overflow: auto;
+      outline: none;
+      border-radius: 12px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+    }
+    .sheet .popup {
+      margin: 0;
+      padding: 16px;
+      gap: 8px;
+      background: var(--card-background-color, #fff);
+      border: none;
+      border-radius: 12px;
+    }
+    @keyframes hp-fade {
+      from {
+        opacity: 0;
+      }
+    }
+    .person-panel .popup-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .person-panel .face {
+      width: 40px;
+      height: 40px;
+      flex: none;
+      border-radius: 50%;
+      object-fit: cover;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--primary-color, #03a9f4);
+      color: var(--text-primary-color, #fff);
+      font-weight: 600;
+    }
+    .person-panel .where {
+      color: var(--secondary-text-color, #666);
+      font-size: 0.9em;
+    }
+    .meter {
+      height: 6px;
+      border-radius: 3px;
+      background: rgba(127, 127, 127, 0.2);
+      overflow: hidden;
+    }
+    .meter i {
+      display: block;
+      height: 100%;
+      background: var(--primary-color, #03a9f4);
+    }
+    .pin.item.pending {
+      animation: hp-busy 0.8s ease-in-out infinite alternate;
+    }
+    @keyframes hp-busy {
+      to {
+        opacity: 0.4;
+      }
+    }
+    .pin.item::after,
+    .avatar::after {
+      content: "";
+      position: absolute;
+      inset: -6px;
+      border-radius: 50%;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pin,
+      .avatar,
+      .overlay,
+      .view .room-fill rect,
+      .view .zone {
+        transition: none !important;
+        animation: none !important;
+      }
     }
     .title {
       font-size: 1.15em;
@@ -3184,11 +3514,22 @@ class HomePresenceFloorCard extends LitElement {
       border-color: var(--primary-color, #03a9f4);
       color: var(--text-primary-color, #fff);
     }
+    .chips.layers .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 32px;
+      padding: 0 12px 0 8px;
+      border-radius: 16px;
+      --mdc-icon-size: 16px;
+    }
+    .chips.layers .chip.on {
+      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15);
+      border-color: transparent;
+      color: var(--primary-color, #03a9f4);
+    }
     .head .spacer {
       flex: 1;
-    }
-    .head button {
-      margin-left: 6px;
     }
     .lights-off {
       display: inline-flex;
@@ -3696,6 +4037,8 @@ class HomePresenceConfigView extends LitElement {
     _live: { state: true },
     _msg: { state: true },
     _busy: { state: true },
+    _texts: { state: true },
+    _saving: { state: true },
   };
 
   constructor() {
@@ -3703,6 +4046,14 @@ class HomePresenceConfigView extends LitElement {
     this._data = null;
     this._roles = null;
     this._edit = {};
+    this._texts = {}; // typed but not yet added text values: "<person>|<field>" → text
+    this._saving = null;
+    this._beforeUnload = (e) => {
+      if (this.hasUnsaved) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
     this._live = null;
     this._msg = null;
     this._busy = false;
@@ -3711,11 +4062,13 @@ class HomePresenceConfigView extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    window.addEventListener("beforeunload", this._beforeUnload);
     if (this.hass) this._start();
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    window.removeEventListener("beforeunload", this._beforeUnload);
     if (this._sub) this._sub.then((u) => u && u()).catch(() => {});
     this._sub = null;
   }
@@ -3746,6 +4099,7 @@ class HomePresenceConfigView extends LitElement {
       const edit = {};
       for (const p of data.persons) edit[p.entity_id] = JSON.parse(JSON.stringify(p.extra));
       this._edit = edit;
+      this._texts = {};
     } catch (err) {
       this._msg = { error: true, text: (err && err.message) || String(err) };
     } finally {
@@ -3753,31 +4107,81 @@ class HomePresenceConfigView extends LitElement {
     }
   }
 
+  /** Unsaved changes anywhere on the tab (the panel asks before switching away). */
+  get hasUnsaved() {
+    if (!this._data || this._saving) return false; // saved: the reload is on its way
+    return this._rolesChanged() || this._data.persons.some((p) => this._personChanged(p));
+  }
+
+  _toast(message) {
+    this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true }));
+  }
+
   _reloadSoon(text) {
-    this._msg = { text };
+    this._msg = null;
+    this._toast(text);
     // saving reloads the integration: read the new state once it is back
-    window.setTimeout(() => this._load(), 1500);
+    window.setTimeout(() => {
+      this._saving = null;
+      this._load();
+    }, 1500);
+  }
+
+  _failed(err) {
+    this._saving = null;
+    this._msg = { error: true, text: (err && err.message) || String(err) };
   }
 
   async _saveRoles() {
     const roles = this._roles;
     const household = Object.keys(roles).filter((e) => roles[e] === "household").sort();
     const visitors = Object.keys(roles).filter((e) => roles[e] === "visitor").sort();
+    if (!household.length) {
+      this._msg = { error: true, text: "Choose at least one person who lives here." };
+      return;
+    }
+    this._saving = "roles";
     try {
       await this.hass.callWS({ type: "homepresence/config/save_persons", household, visitors });
       this._reloadSoon("Saved – HomePresence restarts with the new persons.");
     } catch (err) {
-      this._msg = { error: true, text: (err && err.message) || String(err) };
+      this._failed(err);
     }
   }
 
+  /** The values to save: the chosen ones plus text typed but not yet added with Enter. */
+  _values(eid) {
+    const out = { ...this._edit[eid] };
+    for (const [field, , kind] of SOURCE_FIELDS) {
+      const typed = (this._texts[`${eid}|${field}`] || "").trim();
+      if (kind === "text" && typed && !(out[field] || []).includes(typed)) out[field] = [...(out[field] || []), typed];
+    }
+    return out;
+  }
+
   async _savePerson(eid) {
+    this._saving = eid;
     try {
-      await this.hass.callWS({ type: "homepresence/config/save_person", entity_id: eid, ...this._edit[eid] });
+      await this.hass.callWS({ type: "homepresence/config/save_person", entity_id: eid, ...this._values(eid) });
       this._reloadSoon(`Saved – sources of ${this._data.persons.find((p) => p.entity_id === eid).name} updated.`);
     } catch (err) {
-      this._msg = { error: true, text: (err && err.message) || String(err) };
+      this._failed(err);
     }
+  }
+
+  _discardRoles() {
+    const roles = {};
+    for (const p of this._data.candidates.persons) roles[p.entity_id] = "";
+    for (const e of this._data.household) roles[e] = "household";
+    for (const e of this._data.visitors) roles[e] = "visitor";
+    this._roles = roles;
+  }
+
+  _discardPerson(p) {
+    this._edit = { ...this._edit, [p.entity_id]: JSON.parse(JSON.stringify(p.extra)) };
+    const texts = { ...this._texts };
+    for (const [field] of SOURCE_FIELDS) delete texts[`${p.entity_id}|${field}`];
+    this._texts = texts;
   }
 
   _set(eid, field, list) {
@@ -3792,17 +4196,27 @@ class HomePresenceConfigView extends LitElement {
   }
 
   _personChanged(p) {
-    return JSON.stringify(this._edit[p.entity_id]) !== JSON.stringify(p.extra);
+    return JSON.stringify(this._values(p.entity_id)) !== JSON.stringify(p.extra);
   }
 
   render() {
     if (!this._data) {
-      return html`<ha-card><div class="msg ${this._msg?.error ? "error" : ""}">${this._msg?.text || "Loading …"}</div></ha-card>`;
+      return html`<ha-card>
+        ${this._msg?.error
+          ? html`<div class="msg error" role="alert">${this._msg.text}</div>
+              <button class="retry" @click=${() => { this._msg = null; this._load(); }}>Retry</button>`
+          : html`<div class="msg" aria-busy="true">Loading …</div>`}
+      </ha-card>`;
     }
     const d = this._data;
     const name = (eid) => (this.hass.states[eid] && this.hass.states[eid].attributes.friendly_name) || eid;
     return html`
-      ${this._msg ? html`<div class="msg ${this._msg.error ? "error" : "ok"}">${this._msg.text}</div>` : nothing}
+      ${this._msg
+        ? html`<div class="msg ${this._msg.error ? "error" : "ok"}" role=${this._msg.error ? "alert" : "status"}>
+            <span>${this._msg.text}</span>
+            <button class="x" aria-label="Dismiss" @click=${() => (this._msg = null)}>×</button>
+          </div>`
+        : nothing}
       <ha-card>
         <h3>Who lives here</h3>
         <div class="hint">Household members count for the house; regular visitors (grandparents, nanny) count as named guests.</div>
@@ -3821,7 +4235,11 @@ class HomePresenceConfigView extends LitElement {
           )}
         </table>
         <div class="toolbar actions">
-          <button class="primary save-roles" ?disabled=${!this._rolesChanged()} @click=${this._saveRoles}>Save</button>
+          ${this._rolesChanged() ? html`<span class="unsaved">Unsaved changes</span>` : nothing}
+          <button class="discard-roles" ?hidden=${!this._rolesChanged()} @click=${this._discardRoles}>Discard</button>
+          <button class="primary save-roles" ?disabled=${!this._rolesChanged() || !!this._saving} @click=${this._saveRoles}>
+            ${this._saving === "roles" ? "Saving …" : "Save"}
+          </button>
         </div>
       </ha-card>
       ${d.persons.map((p) => this._renderPerson(p, name))}
@@ -3853,32 +4271,38 @@ class HomePresenceConfigView extends LitElement {
           <div class="chips">
             ${chosen.map(
               (v) => html`<span class="chip on">${kind === "entity" ? name(v) : v}
-                <button class="x" title="Remove" @click=${() => this._set(p.entity_id, field, chosen.filter((c) => c !== v))}>×</button></span>`,
+                <button class="x" title="Remove" aria-label=${`Remove ${kind === "entity" ? name(v) : v}`} @click=${() => this._set(p.entity_id, field, chosen.filter((c) => c !== v))}>×</button></span>`,
             )}
             ${auto.map((v) => html`<span class="chip auto" title="found automatically">${kind === "entity" ? name(v) : v} · auto</span>`)}
           </div>
           ${kind === "entity"
-            ? html`<select class="add" data-field=${field} @change=${(e) => {
+            ? html`<select class="add" data-field=${field} aria-label=${`Add ${label}`} @change=${(e) => {
                 if (e.target.value) this._set(p.entity_id, field, [...chosen, e.target.value].sort());
                 e.target.value = "";
               }}>
                 <option value="">Add …</option>
                 ${options.map((o) => html`<option value=${o}>${name(o)} (${o})</option>`)}
               </select>`
-            : html`<input class="add" data-field=${field} placeholder="Add and press Enter" @keydown=${(e) => {
-                const v = e.target.value.trim();
-                if (e.key === "Enter" && v && !chosen.includes(v)) {
-                  this._set(p.entity_id, field, [...chosen, v]);
-                  e.target.value = "";
-                }
-              }} />`}
+            : html`<input class="add" data-field=${field} placeholder="Add and press Enter" aria-label=${`Add ${label}`}
+                .value=${this._texts[`${p.entity_id}|${field}`] || ""}
+                @input=${(e) => (this._texts = { ...this._texts, [`${p.entity_id}|${field}`]: e.target.value })}
+                @keydown=${(e) => {
+                  const v = e.target.value.trim();
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  if (v && !chosen.includes(v)) this._set(p.entity_id, field, [...chosen, v]);
+                  this._texts = { ...this._texts, [`${p.entity_id}|${field}`]: "" };
+                }} />`}
         </div>`;
       })}
       ${p.effective.linked && p.effective.linked.length
         ? html`<div class="hint">Same phone (not a second witness): ${p.effective.linked.map(name).join(", ")}</div>`
         : nothing}
       <div class="toolbar actions">
-        <button class="primary save-person" ?disabled=${!this._personChanged(p)} @click=${() => this._savePerson(p.entity_id)}>Save</button>
+        ${this._personChanged(p) ? html`<span class="unsaved">Unsaved changes</span>` : nothing}
+        <button class="discard-person" ?hidden=${!this._personChanged(p)} @click=${() => this._discardPerson(p)}>Discard</button>
+        <button class="primary save-person" ?disabled=${!this._personChanged(p) || !!this._saving}
+          @click=${() => this._savePerson(p.entity_id)}>${this._saving === p.entity_id ? "Saving …" : "Save"}</button>
       </div>
     </ha-card>`;
   }
@@ -3910,11 +4334,38 @@ class HomePresenceConfigView extends LitElement {
     .msg {
       padding: 6px 0;
     }
+    :host > .msg {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: var(--card-background-color, #fff);
+      border-left: 4px solid currentColor;
+    }
+    :host > .msg span {
+      flex: 1;
+    }
     .msg.error {
       color: var(--error-color, #db4437);
     }
     .msg.ok {
       color: var(--success-color, #4caf50);
+    }
+    .unsaved {
+      margin-right: auto;
+      align-self: center;
+      font-size: 0.85em;
+      color: var(--warning-color, #ff9800);
+    }
+    [hidden] {
+      display: none !important;
+    }
+    button:focus-visible,
+    select:focus-visible,
+    input:focus-visible {
+      outline: 2px solid var(--primary-color, #03a9f4);
+      outline-offset: 1px;
     }
     table.roles td {
       padding: 3px 12px 3px 0;
@@ -3972,15 +4423,19 @@ class HomePresenceConfigView extends LitElement {
     }
     input.add,
     select.add {
-      min-width: 220px;
+      width: min(320px, 100%);
+      min-height: 36px;
+      box-sizing: border-box;
     }
     .toolbar {
       display: flex;
       justify-content: flex-end;
+      gap: 8px;
       margin-top: 10px;
     }
     button {
       font: inherit;
+      min-height: 36px;
       padding: 6px 14px;
       border-radius: 6px;
       border: 1px solid var(--divider-color, #ccc);
@@ -4020,25 +4475,43 @@ class HomePresenceFloorPanel extends LitElement {
     this._tab = (window.location.hash || "").replace("#", "") === "persons" ? "persons" : "plan";
   }
 
-  _setTab(tab) {
+  _setTab(tab, focus = false) {
+    if (tab === this._tab) return;
+    const view = this.renderRoot.querySelector(CONFIG_VIEW);
+    if (view && view.hasUnsaved && !window.confirm("Discard unsaved changes?")) return;
     this._tab = tab;
     window.history.replaceState(null, "", tab === "plan" ? window.location.pathname : "#persons");
+    if (focus) this.updateComplete.then(() => this.renderRoot.querySelector(`[role="tab"][data-tab="${tab}"]`)?.focus());
+  }
+
+  _tabKey(ev) {
+    // WAI-ARIA tabs: arrows, Home and End move between the tabs
+    const tabs = ["plan", "persons"];
+    const i = tabs.indexOf(this._tab);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[ev.key];
+    if (next === undefined) return;
+    ev.preventDefault();
+    this._setTab(tabs[(next + tabs.length) % tabs.length], true);
   }
 
   render() {
     const title = (this.panel && this.panel.title) || "HomePresence";
     return html`
-      <div class="toolbar">
-        <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
-        <div class="main-title">${title}</div>
-      </div>
-      <div class="tabs" role="tablist">
-        <button role="tab" class="tab ${this._tab === "plan" ? "on" : ""}" aria-selected=${this._tab === "plan"}
-          @click=${() => this._setTab("plan")}>Floor plan</button>
-        <button role="tab" class="tab ${this._tab === "persons" ? "on" : ""}" aria-selected=${this._tab === "persons"}
-          data-tab="persons" @click=${() => this._setTab("persons")}>Persons & devices</button>
-      </div>
-      <div class="content">
+      <header>
+        <div class="toolbar">
+          <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
+          <div class="main-title">${title}</div>
+        </div>
+        <div class="tabs" role="tablist" aria-label=${title} @keydown=${this._tabKey}>
+          <button role="tab" id="tab-plan" class="tab ${this._tab === "plan" ? "on" : ""}" aria-selected=${this._tab === "plan"}
+            aria-controls="tabpanel" tabindex=${this._tab === "plan" ? 0 : -1} data-tab="plan"
+            @click=${() => this._setTab("plan")}><ha-icon icon="mdi:floor-plan"></ha-icon>Floor plan</button>
+          <button role="tab" id="tab-persons" class="tab ${this._tab === "persons" ? "on" : ""}" aria-selected=${this._tab === "persons"}
+            aria-controls="tabpanel" tabindex=${this._tab === "persons" ? 0 : -1} data-tab="persons"
+            @click=${() => this._setTab("persons")}><ha-icon icon="mdi:account-cog-outline"></ha-icon>Persons & devices</button>
+        </div>
+      </header>
+      <div class="content ${this.narrow ? "narrow" : ""}" id="tabpanel" role="tabpanel" aria-labelledby=${`tab-${this._tab}`}>
         ${this._tab === "persons"
           ? html`<homepresence-config-view .hass=${this.hass}></homepresence-config-view>`
           : html`<homepresence-floor-card .hass=${this.hass} ._config=${{}} class="panel"></homepresence-floor-card>`}
@@ -4051,6 +4524,11 @@ class HomePresenceFloorPanel extends LitElement {
       display: block;
       min-height: 100vh;
       background: var(--primary-background-color);
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 4;
     }
     .toolbar {
       display: flex;
@@ -4074,7 +4552,17 @@ class HomePresenceFloorPanel extends LitElement {
       padding: 0 12px;
       background: var(--app-header-background-color, var(--primary-color, #03a9f4));
     }
+    .tabs {
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
     .tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      min-height: 44px;
+      --mdc-icon-size: 18px;
       font: inherit;
       padding: 10px 16px;
       border: none;
@@ -4088,10 +4576,17 @@ class HomePresenceFloorPanel extends LitElement {
       opacity: 1;
       border-bottom-color: currentColor;
     }
+    .tab:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: -4px;
+    }
     .content {
       padding: 16px;
       max-width: 1600px;
       margin: 0 auto;
+    }
+    .content.narrow {
+      padding: 8px;
     }
   `;
 }
