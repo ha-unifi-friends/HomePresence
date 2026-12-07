@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from homeassistant.components.frontend import DATA_PANELS, async_panel_exists
+from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import floor_registry as fr
@@ -181,18 +181,18 @@ async def test_sidebar_panel_for_admins(hass: HomeAssistant) -> None:
     # switched off in the options: gone after the reload, back when switched on again
     hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_FLOOR_PANEL: False})
     await hass.async_block_till_done()
-    assert not async_panel_exists(hass, PANEL_PATH)
+    assert PANEL_PATH not in hass.data.get(DATA_PANELS, {})
     hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_FLOOR_PANEL: True})
     await hass.async_block_till_done()
-    assert async_panel_exists(hass, PANEL_PATH)
+    assert PANEL_PATH in hass.data.get(DATA_PANELS, {})
 
     assert await hass.config_entries.async_unload(entry.entry_id)
-    assert not async_panel_exists(hass, PANEL_PATH)
+    assert PANEL_PATH not in hass.data.get(DATA_PANELS, {})
 
 
 async def test_no_panel_when_switched_off(hass: HomeAssistant) -> None:
     await _setup(hass, {**OPTIONS, CONF_FLOOR_PANEL: False})
-    assert not async_panel_exists(hass, PANEL_PATH)
+    assert PANEL_PATH not in hass.data.get(DATA_PANELS, {})
 
 
 async def test_panel_title_is_english(hass: HomeAssistant) -> None:

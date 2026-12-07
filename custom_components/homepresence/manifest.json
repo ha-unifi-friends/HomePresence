@@ -6,7 +6,8 @@
     "http",
     "mqtt",
     "person",
-    "zone"
+    "zone",
+    "bluetooth"
   ],
   "codeowners": [
     "@ha-unifi-friends"
